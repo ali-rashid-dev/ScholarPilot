@@ -44,6 +44,9 @@ function getConfidence(value: string): Confidence | null {
 export function DocumentsExtractor() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [documents, setDocuments] = useState<
+    { filename: string; document_type: string }[]
+  >([]);
   const [facts, setFacts] = useState<ExtractedFact[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -96,6 +99,7 @@ export function DocumentsExtractor() {
     setError("");
     setWarnings([]);
     setFacts([]);
+    setDocuments([]);
     setSavedCount(null);
     setFiles((current) =>
       current.map((entry) => ({ ...entry, status: "reading", error: undefined })),
@@ -120,6 +124,7 @@ export function DocumentsExtractor() {
       }
 
       setFacts(result.facts);
+      setDocuments(result.documents);
       setWarnings(result.warnings);
       setFiles((current) =>
         current.map((entry, index) => {
@@ -154,12 +159,16 @@ export function DocumentsExtractor() {
     setError("");
     setSavedCount(null);
     startSaving(async () => {
-      const result = await confirmFactsAction(JSON.stringify(facts));
+      const result = await confirmFactsAction(
+        JSON.stringify(facts),
+        JSON.stringify(documents),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
       }
       setSavedCount(result.savedCount);
+      window.dispatchEvent(new Event("scholarpilot:data-updated"));
     });
   }
 
@@ -284,11 +293,22 @@ export function DocumentsExtractor() {
                   type="button"
                   aria-label={`Remove ${file.name}`}
                   disabled={extracting}
-                  onClick={() =>
+                  onClick={() => {
                     setFiles((current) =>
                       current.filter((_, fileIndex) => fileIndex !== index),
-                    )
-                  }
+                    );
+                    setDocuments((current) =>
+                      current.filter(
+                        (document) => document.filename !== file.name,
+                      ),
+                    );
+                    setFacts((current) =>
+                      current.filter(
+                        (fact) => fact.source_document !== file.name,
+                      ),
+                    );
+                    setSavedCount(null);
+                  }}
                   className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                 >
                   <Trash2 className="size-3.5" />
@@ -326,12 +346,12 @@ export function DocumentsExtractor() {
           </ul>
         )}
 
-        {facts.length > 0 && (
+        {(facts.length > 0 || documents.length > 0) && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Review extracted facts
+                  Review extracted facts and documents
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
                   Nothing is saved or sent to the checker until you confirm.
@@ -347,6 +367,17 @@ export function DocumentsExtractor() {
               </button>
             </div>
 
+            {documents.length > 0 && (
+              <ul className="space-y-1 text-xs text-slate-600">
+                {documents.map((document) => (
+                  <li key={document.filename}>
+                    {document.filename} ({document.document_type})
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {facts.length > 0 && (
             <div className="overflow-x-auto rounded-lg border border-slate-100">
               <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
@@ -492,16 +523,21 @@ export function DocumentsExtractor() {
                 </tbody>
               </table>
             </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={confirmFacts}
-                disabled={saving || facts.length === 0}
+                disabled={saving || (facts.length === 0 && documents.length === 0)}
                 className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving && <LoaderCircle className="size-4 animate-spin" />}
-                {saving ? "Saving facts..." : "Confirm facts"}
+                {saving
+                  ? "Saving confirmation..."
+                  : facts.length > 0
+                    ? "Confirm facts"
+                    : "Confirm documents"}
               </button>
               {savedCount !== null && (
                 <p role="status" className="text-xs font-medium text-emerald-700">

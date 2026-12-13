@@ -2,6 +2,25 @@ import { z } from "zod";
 
 export const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 export const isoDateStringSchema = z.string().regex(ISO_DATE_REGEX);
+export const ALLOWED_FACT_KEYS = [
+  "cgpa",
+  "cgpa_scale",
+  "degree_name",
+  "degree_status",
+  "institution",
+  "graduation_date",
+  "ielts_overall",
+  "ielts_test_date",
+  "toefl_total",
+  "toefl_test_date",
+  "passport_expiry",
+  "nationality",
+  "full_name",
+  "date_of_birth",
+  "work_experience_years",
+  "publications_count",
+  "recommendation_letters_count",
+] as const;
 const isoDateSchema = isoDateStringSchema;
 const deadlineSchema = z
   .string()
@@ -17,6 +36,14 @@ export const RequirementSchema = z.object({
     .enum(["document", "score", "deadline", "eligibility"])
     .describe("Category of requirement."),
   mandatory: z.boolean().describe("Whether the student must satisfy this requirement."),
+  fact_key: z
+    .string()
+    .nullable()
+    .describe("Normalized student fact key used to check this requirement, or null."),
+  document_type: z
+    .string()
+    .nullable()
+    .describe("Document type required for an uploaded-document requirement, or null."),
   threshold: z
     .object({
       operator: z
@@ -53,6 +80,10 @@ export const StudentFactSchema = z.object({
     .nullable()
     .optional()
     .describe("Issue date in YYYY-MM-DD format when known."),
+  confidence: z
+    .enum(["high", "medium", "low"])
+    .optional()
+    .describe("Human-reviewed fact confidence level when available."),
 });
 
 export const RequirementsExtractionSchema = z.object({
@@ -77,14 +108,46 @@ export const CheckResultSchema = z.object({
     .string()
     .nullable()
     .describe("Key of the student fact used for the check, or null if none."),
+  mandatory: z
+    .boolean()
+    .describe("Whether the checked requirement is mandatory."),
 });
 
-export const taskSchema = z.object({
+export const TaskSchema = z.object({
+  id: z.string().min(1).describe("Stable identifier for the planned task."),
+  requirement_id: z
+    .string()
+    .nullable()
+    .describe("Related requirement identifier, or null for a plan-level task."),
   title: z.string().min(1).describe("Short title of the planned task."),
-  due_date: z.string().date().describe("Task due date in YYYY-MM-DD format."),
-  depends_on: z.array(z.string()).describe("Identifiers of prerequisite tasks."),
-  impossible: z.boolean().describe("Whether the task cannot be completed by its due date."),
+  start_by: isoDateSchema.describe("Latest date to begin the task in YYYY-MM-DD format."),
+  due_by: isoDateSchema.describe("Date the task should be complete in YYYY-MM-DD format."),
+  lead_days: z
+    .number()
+    .int()
+    .min(0)
+    .max(3650)
+    .describe("Estimated task lead time in days; editable by the applicant."),
+  status: z
+    .enum(["on_track", "tight", "impossible"])
+    .describe("Schedule status based on the time available before start_by."),
+  priority: z
+    .enum(["mandatory", "optional"])
+    .describe("Whether the task is mandatory or optional."),
+  depends_on: z
+    .array(z.string())
+    .describe("Identifiers of prerequisite tasks that must be completed first."),
+  reason: z.string().describe("Plain-English explanation of the schedule estimate."),
+  action_hint: z.string().describe("Generic next action for the applicant."),
 });
+
+export const PlanSchema = z.object({
+  deadline: isoDateSchema.describe("Application deadline in YYYY-MM-DD format."),
+  today: isoDateSchema.describe("Reference date used to calculate the plan."),
+  tasks: z.array(TaskSchema).describe("Tasks ordered for the application plan."),
+});
+
+export const taskSchema = TaskSchema;
 
 export const draftSchema = z.object({
   id: z.string().min(1).describe("Unique identifier for the draft."),
@@ -116,5 +179,6 @@ export type VerifiedRequirementsExtraction = Omit<
   warnings: string[];
 };
 export type CheckResult = z.infer<typeof CheckResultSchema>;
-export type Task = z.infer<typeof taskSchema>;
+export type Task = z.infer<typeof TaskSchema>;
+export type Plan = z.infer<typeof PlanSchema>;
 export type Draft = z.infer<typeof draftSchema>;

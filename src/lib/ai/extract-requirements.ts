@@ -4,6 +4,7 @@ import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
 import { Agent, fetch } from "undici";
 import {
+  ALLOWED_FACT_KEYS,
   RequirementsExtractionSchema,
   type RequirementsExtraction,
   type VerifiedRequirementsExtraction,
@@ -17,7 +18,8 @@ const SYSTEM_PROMPT = `You extract scholarship requirements from official progra
 5. Use type 'score' for numeric thresholds (CGPA, IELTS, GRE), 'document' for items to upload (transcript, CV, recommendation letters, passport), 'eligibility' for conditions (nationality, age, degree level), 'deadline' for dates.
 6. Put the main application deadline in the deadline field as YYYY-MM-DD. If there is no clear deadline, use an empty string. Do not guess.
 7. If a threshold is stated, fill it in. If not, set threshold to null.
-8. ids are short kebab-case slugs, unique within the list.`;
+8. ids are short kebab-case slugs, unique within the list.
+9. Set fact_key to one of these allowed fact keys if the requirement checks a value: ${ALLOWED_FACT_KEYS.join(", ")}. Set document_type if it asks for an uploaded document. Otherwise use null.`;
 
 const MAX_SOURCE_CHARS = 30_000;
 const MAX_FETCH_BYTES = 2_000_000;

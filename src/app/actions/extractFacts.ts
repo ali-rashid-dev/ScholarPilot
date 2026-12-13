@@ -1,5 +1,6 @@
 "use server";
 
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   extractFacts,
@@ -69,6 +70,11 @@ const ConfirmedFactSchema = StudentFactSchema.extend({
       message: "Date facts must use the YYYY-MM-DD format.",
     });
   }
+});
+
+const ConfirmedDocumentSchema = z.object({
+  filename: z.string().min(1).max(255),
+  document_type: z.string().min(1).max(64),
 });
 
 export async function extractFactsAction(
@@ -231,10 +237,11 @@ export type ConfirmFactsResult =
 
 export async function confirmFactsAction(
   serializedFacts: string,
+  serializedDocuments: string,
 ): Promise<ConfirmFactsResult> {
   try {
-    if (serializedFacts.length > 500_000) {
-      return { ok: false, error: "The facts submission is too large." };
+    if (serializedFacts.length > 500_000 || serializedDocuments.length > 20_000) {
+      return { ok: false, error: "The confirmation submission is too large." };
     }
 
     const parsedJson: unknown = JSON.parse(serializedFacts);
@@ -245,8 +252,19 @@ export async function confirmFactsAction(
         error: `Please correct invalid facts before saving: ${parsedFacts.error.issues[0]?.message ?? "invalid facts"}`,
       };
     }
-    if (parsedFacts.data.length === 0) {
-      return { ok: false, error: "Add at least one fact before confirming." };
+    const parsedDocumentsJson: unknown = JSON.parse(serializedDocuments);
+    const parsedDocuments = z
+      .array(ConfirmedDocumentSchema)
+      .max(6)
+      .safeParse(parsedDocumentsJson);
+    if (!parsedDocuments.success) {
+      return {
+        ok: false,
+        error: "Please correct invalid document details before confirming.",
+      };
+    }
+    if (parsedFacts.data.length === 0 && parsedDocuments.data.length === 0) {
+      return { ok: false, error: "Add facts or confirm an uploaded document." };
     }
 
     for (const fact of parsedFacts.data) {
@@ -261,7 +279,8 @@ export async function confirmFactsAction(
     }
 
     const { db } = await import("@/lib/db");
-    const { facts } = await import("@/lib/db/schema");
+    const { auditLog, checkResults, documents, facts } =
+      await import("@/lib/db/schema");
     const rows = parsedFacts.data.map((fact) => ({
       key: fact.key,
       value: String(fact.value),
@@ -272,7 +291,32 @@ export async function confirmFactsAction(
       confidence: fact.confidence,
     }));
 
-    await db.insert(facts).values(rows);
+    if (rows.length > 0) {
+      await db.insert(facts).values(rows);
+    }
+    if (parsedDocuments.data.length > 0) {
+      await db
+        .insert(documents)
+        .values(
+          parsedDocuments.data.map((document) => ({
+            filename: document.filename,
+            documentType: document.document_type,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: documents.filename,
+          set: { documentType: sql`excluded.document_type` },
+        });
+    }
+    await db.delete(checkResults);
+    await db.insert(auditLog).values({
+      action: "student_facts_confirmed",
+      entityType: "student_facts",
+      metadata: {
+        factCount: rows.length,
+        documentCount: parsedDocuments.data.length,
+      },
+    });
     return { ok: true, savedCount: rows.length };
   } catch (error) {
     console.error(

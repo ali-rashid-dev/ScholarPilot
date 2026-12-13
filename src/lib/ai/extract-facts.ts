@@ -2,10 +2,11 @@ import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
 import { z } from "zod";
 import {
+  ALLOWED_FACT_KEYS,
   ISO_DATE_REGEX,
   StudentFactSchema,
 } from "@/lib/schemas";
-import { ALLOWED_FACT_KEYS, DATE_FACT_KEYS } from "@/lib/fact-keys";
+import { DATE_FACT_KEYS } from "@/lib/fact-keys";
 
 const allowedFactKeySet = new Set<string>(ALLOWED_FACT_KEYS);
 const dateFactKeys = new Set<string>(DATE_FACT_KEYS);
@@ -76,11 +77,7 @@ const allowedMimeTypes = new Set([
 const SYSTEM_PROMPT = `You read student documents and extract facts. Rules:
 1. Extract only values visible in the document. Never guess or calculate.
 2. If a value is unreadable or absent, omit that fact. Do not invent it.
-3. Use ONLY these normalized keys:
-   cgpa, cgpa_scale, degree_name, degree_status, institution, graduation_date,
-   ielts_overall, ielts_test_date, toefl_total, toefl_test_date,
-   passport_expiry, nationality, full_name, date_of_birth,
-   work_experience_years, publications_count, recommendation_letters_count.
+3. Use ONLY these normalized keys: ${ALLOWED_FACT_KEYS.join(", ")}.
 4. Dates must be YYYY-MM-DD. If only month and year are shown, use the last day of that month.
 5. For test scores (IELTS, TOEFL), set expiry_date to test date + 2 years. For passport_expiry, set expiry_date to the passport expiry date. Otherwise expiry_date is null.
 6. Set confidence to 'low' if the image is blurry, the text is partly cut off, or you had to interpret handwriting.

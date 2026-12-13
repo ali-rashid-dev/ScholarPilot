@@ -1,85 +1,14 @@
 import {
-  BadgeCheck,
-  BookOpenCheck,
-  CalendarDays,
-  Check,
-  ChevronRight,
-  CircleAlert,
   Clock3,
-  FileText,
   GraduationCap,
   Plus,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentsExtractor } from "@/components/documents-extractor";
+import { CheckerDashboard } from "@/components/checker-dashboard";
+import { PlannerTimeline } from "@/components/planner-timeline";
 import { RequirementsExtractor } from "@/components/requirements-extractor";
-
-type RequirementStatus = "met" | "missing" | "at risk" | "review";
-
-const requirements: {
-  label: string;
-  detail: string;
-  status: RequirementStatus;
-}[] = [
-  { label: "Academic transcript", detail: "Official · uploaded", status: "met" },
-  { label: "Minimum CGPA 3.5", detail: "Current CGPA 3.72", status: "met" },
-  { label: "Two recommendation letters", detail: "2 letters on file", status: "met" },
-  { label: "Personal statement", detail: "Draft ready for review", status: "met" },
-  { label: "Valid passport", detail: "Expires Sep 2027", status: "at risk" },
-  { label: "Proof of citizenship", detail: "Add a supporting document", status: "missing" },
-  { label: "Financial need statement", detail: "Not found in documents", status: "missing" },
-  { label: "English proficiency score", detail: "IELTS score report needed", status: "missing" },
-  { label: "Community involvement", detail: "Confirm eligible activities", status: "review" },
-];
-
-const timeline = [
-  { date: "MAR 12", title: "Request IELTS score report", hint: "Needed to complete eligibility", state: "next" },
-  { date: "MAR 18", title: "Review personal statement", hint: "Your approval is required", state: "review" },
-  { date: "MAR 24", title: "Application deadline", hint: "Final materials due", state: "deadline" },
-];
-
-function StatusPill({ status }: { status: RequirementStatus }) {
-  const styles: Record<RequirementStatus, string> = {
-    met: "bg-emerald-50 text-emerald-700",
-    missing: "bg-rose-50 text-rose-700",
-    "at risk": "bg-amber-50 text-amber-800",
-    review: "bg-slate-100 text-slate-600",
-  };
-  const Icon =
-    status === "met"
-      ? Check
-      : status === "at risk" || status === "missing"
-        ? CircleAlert
-        : Clock3;
-
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${styles[status]}`}>
-      <Icon className="size-3" aria-hidden="true" />
-      {status}
-    </span>
-  );
-}
-
-function PanelHeading({
-  icon: Icon,
-  title,
-  count,
-}: {
-  icon: typeof FileText;
-  title: string;
-  count?: string;
-}) {
-  return (
-    <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-      <div className="flex items-center gap-2.5">
-        <Icon className="size-[17px] text-slate-500" aria-hidden="true" />
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900">{title}</h2>
-      </div>
-      {count && <span className="text-xs text-slate-400">{count}</span>}
-    </div>
-  );
-}
 
 export default function Home() {
   return (
@@ -127,83 +56,9 @@ export default function Home() {
         <RequirementsExtractor />
         <DocumentsExtractor />
 
-        <section
-          aria-label="Application progress summary"
-          className="mb-6 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:gap-6 sm:px-5"
-        >
-          <div className="flex items-center gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-700">
-              <BadgeCheck className="size-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold">4 of 9 requirements met</p>
-              <p className="text-xs text-slate-500">A few more steps to get application-ready</p>
-            </div>
-          </div>
-          <div className="h-px bg-slate-100 sm:h-9 sm:w-px" />
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-            <span className="flex items-center gap-1.5 text-rose-700"><span className="size-2 rounded-full bg-rose-500" />3 missing</span>
-            <span className="flex items-center gap-1.5 text-amber-700"><span className="size-2 rounded-full bg-amber-500" />1 at risk</span>
-            <span className="flex items-center gap-1.5 text-slate-500"><span className="size-2 rounded-full bg-slate-400" />1 needs review</span>
-          </div>
-          <div className="hidden min-w-32 flex-1 sm:block">
-            <div className="mb-1.5 flex justify-between text-[10px] text-slate-400">
-              <span>Overall progress</span><span>44%</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full w-[44%] rounded-full bg-indigo-600" />
-            </div>
-          </div>
-        </section>
-
         <div className="grid items-start gap-5 xl:grid-cols-2">
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <PanelHeading icon={BookOpenCheck} title="Requirements" count="9 total" />
-            <div className="divide-y divide-slate-100">
-              {requirements.map((requirement) => (
-                <div key={requirement.label} className="flex items-start justify-between gap-3 px-5 py-3.5">
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-slate-800">{requirement.label}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">{requirement.detail}</p>
-                  </div>
-                  <StatusPill status={requirement.status} />
-                </div>
-              ))}
-            </div>
-            <button className="flex w-full items-center justify-between border-t border-slate-100 px-5 py-3.5 text-xs font-medium text-indigo-700 hover:bg-slate-50">
-              View scholarship requirements
-              <ChevronRight className="size-4" aria-hidden="true" />
-            </button>
-          </section>
-
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <PanelHeading icon={CalendarDays} title="Timeline" />
-            <div className="px-5 pb-5 pt-4">
-              <div className="mb-4 rounded-lg bg-slate-50 p-3.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Application deadline</p>
-                <p className="mt-1.5 text-sm font-semibold">March 24, 2027</p>
-                <p className="mt-1 text-[11px] text-slate-500">102 days remaining</p>
-              </div>
-              <div className="space-y-0">
-                {timeline.map((item, index) => (
-                  <div key={item.title} className="relative flex gap-3 pb-5 last:pb-0">
-                    {index < timeline.length - 1 && <div className="absolute left-[5px] top-3 h-full w-px bg-slate-200" />}
-                    <span className={`relative mt-1 size-[11px] shrink-0 rounded-full border-2 ${item.state === "deadline" ? "border-indigo-600 bg-indigo-600" : "border-slate-300 bg-white"}`} />
-                    <div className="flex-1">
-                      <p className="text-[10px] font-semibold tracking-wide text-indigo-700">{item.date}</p>
-                      <p className="mt-1 text-xs font-medium text-slate-800">{item.title}</p>
-                      <p className="mt-1 text-[10px] text-slate-500">{item.hint}</p>
-                    </div>
-                    {item.state === "review" && <Clock3 className="mt-1 size-4 text-amber-600" aria-hidden="true" />}
-                  </div>
-                ))}
-              </div>
-              <button className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                <CalendarDays className="size-3.5" aria-hidden="true" />
-                View full plan
-              </button>
-            </div>
-          </section>
+          <CheckerDashboard />
+          <PlannerTimeline />
         </div>
 
         <p className="mt-5 flex items-center justify-center gap-1.5 text-[10px] text-slate-400">

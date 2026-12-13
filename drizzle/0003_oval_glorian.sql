@@ -1,0 +1,1 @@
+ALTER TABLE "check_results" ADD COLUMN "manual_override" boolean DEFAULT false NOT NULL;

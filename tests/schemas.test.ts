@@ -12,6 +12,8 @@ describe("ScholarPilot schemas", () => {
       label: "Minimum IELTS band",
       type: "score",
       mandatory: true,
+      fact_key: "ielts_overall",
+      document_type: null,
       threshold: { operator: ">=", value: 6.5, unit: "band" },
       source_quote: "Applicants must achieve an IELTS score of at least 6.5.",
     };
@@ -25,6 +27,8 @@ describe("ScholarPilot schemas", () => {
       label: "Minimum IELTS band",
       type: "score",
       mandatory: true,
+      fact_key: "ielts_overall",
+      document_type: null,
       threshold: null,
       source_quote: "",
     };

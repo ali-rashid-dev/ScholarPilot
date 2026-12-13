@@ -1,12 +1,14 @@
 import {
   boolean,
   date,
+  integer,
   jsonb,
   pgTable,
   text,
   timestamp,
   uuid,
   varchar,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const requirements = pgTable("requirements", {
@@ -16,6 +18,8 @@ export const requirements = pgTable("requirements", {
   mandatory: boolean("mandatory").notNull().default(true),
   threshold: jsonb("threshold"),
   sourceQuote: text("source_quote").notNull(),
+  factKey: text("fact_key"),
+  documentType: text("document_type"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -34,6 +38,35 @@ export const facts = pgTable("facts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    filename: text("filename").notNull(),
+    documentType: text("document_type").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("documents_filename_unique").on(table.filename)],
+);
+
+export const checkResults = pgTable("check_results", {
+  requirementId: text("requirement_id").primaryKey(),
+  status: varchar("status", { length: 16 })
+    .$type<"met" | "missing" | "unclear" | "expired">()
+    .notNull(),
+  reason: text("reason").notNull(),
+  factKey: text("fact_key"),
+  mandatory: boolean("mandatory").notNull(),
+  manualOverride: boolean("manual_override").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const applicationSettings = pgTable("application_settings", {
+  id: text("id").primaryKey().default("default"),
+  deadline: date("deadline"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
@@ -41,6 +74,27 @@ export const tasks = pgTable("tasks", {
   dependsOn: text("depends_on").array().notNull().default([]),
   impossible: boolean("impossible").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const plannedTasks = pgTable("planned_tasks", {
+  id: text("id").primaryKey(),
+  requirementId: text("requirement_id"),
+  title: text("title").notNull(),
+  startBy: date("start_by").notNull(),
+  dueBy: date("due_by").notNull(),
+  leadDays: integer("lead_days").notNull(),
+  status: varchar("status", { length: 16 })
+    .$type<"on_track" | "tight" | "impossible">()
+    .notNull(),
+  priority: varchar("priority", { length: 16 })
+    .$type<"mandatory" | "optional">()
+    .notNull(),
+  dependsOn: text("depends_on").array().notNull().default([]),
+  reason: text("reason").notNull(),
+  actionHint: text("action_hint").notNull(),
+  completed: boolean("completed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const drafts = pgTable("drafts", {

@@ -3,8 +3,10 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { Check, CircleAlert, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { extractRequirementsAction } from "@/app/actions/extractRequirements";
-import type {
-  VerifiedRequirement,
+import { confirmRequirementsAction } from "@/app/actions/runCheck";
+import {
+  ALLOWED_FACT_KEYS,
+  type VerifiedRequirement,
 } from "@/lib/schemas";
 import type { ExtractRequirementsResult } from "@/lib/ai/extract-requirements";
 import { parseThresholdNumber } from "@/lib/threshold-number";
@@ -50,12 +52,15 @@ export function RequirementsExtractor() {
     Record<number, string>
   >({});
   const [pending, startTransition] = useTransition();
+  const [savingRequirements, startSavingRequirements] = useTransition();
+  const [saveMessage, setSaveMessage] = useState("");
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     formData.set("sourceType", sourceType);
     setThresholdDrafts({});
+    setSaveMessage("");
     setResult(null);
 
     startTransition(async () => {
@@ -67,6 +72,7 @@ export function RequirementsExtractor() {
     index: number,
     changes: Partial<VerifiedRequirement>,
   ) {
+    setSaveMessage("");
     setResult((current) =>
       current?.ok
         ? {
@@ -79,6 +85,23 @@ export function RequirementsExtractor() {
           }
         : current,
     );
+  }
+
+  function confirmRequirements() {
+    if (!extraction) return;
+    setSaveMessage("");
+    startSavingRequirements(async () => {
+      const response = await confirmRequirementsAction(
+        JSON.stringify(extraction.requirements),
+        extraction.deadline,
+      );
+      if (!response.ok) {
+        setSaveMessage(response.error);
+        return;
+      }
+      setSaveMessage(`${response.savedCount} requirements confirmed.`);
+      window.dispatchEvent(new Event("scholarpilot:data-updated"));
+    });
   }
 
   function updateThreshold(
@@ -322,6 +345,52 @@ export function RequirementsExtractor() {
                         }
                         className="w-48 rounded border border-slate-200 px-2 py-1 font-mono text-[10px] text-slate-500"
                       />
+                      <select
+                        aria-label="Requirement fact key"
+                        value={requirement.fact_key ?? ""}
+                        onChange={(event) =>
+                          updateRequirement(index, {
+                            fact_key:
+                              ALLOWED_FACT_KEYS.find(
+                                (key) => key === event.target.value,
+                              ) ?? null,
+                          })
+                        }
+                        className="w-48 rounded border border-slate-200 bg-white px-2 py-1 text-[10px]"
+                      >
+                        <option value="">No fact key</option>
+                        {ALLOWED_FACT_KEYS.map((key) => (
+                          <option key={key} value={key}>
+                            {key}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Requirement document type"
+                        value={requirement.document_type ?? ""}
+                        onChange={(event) =>
+                          updateRequirement(index, {
+                            document_type: event.target.value || null,
+                          })
+                        }
+                        className="w-48 rounded border border-slate-200 bg-white px-2 py-1 text-[10px]"
+                      >
+                        <option value="">No document type</option>
+                        {[
+                          "transcript",
+                          "cv",
+                          "ielts",
+                          "toefl",
+                          "passport",
+                          "degree_certificate",
+                          "recommendation_letter",
+                          "other",
+                        ].map((documentType) => (
+                          <option key={documentType} value={documentType}>
+                            {documentType}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="px-3 py-3">
                       <select
@@ -486,10 +555,28 @@ export function RequirementsExtractor() {
               </tbody>
             </table>
           </div>
-          <p className="px-5 py-3 text-[11px] text-slate-500">
-            Changes stay in this review until you use them; nothing is saved or
-            checked automatically.
-          </p>
+          <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <button
+              type="button"
+              onClick={confirmRequirements}
+              disabled={savingRequirements || extraction.requirements.length === 0}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {savingRequirements ? "Saving requirements..." : "Confirm requirements"}
+            </button>
+            {saveMessage && (
+              <p
+                role={saveMessage.includes("confirmed.") ? "status" : "alert"}
+                className={`text-xs ${
+                  saveMessage.includes("confirmed.")
+                    ? "text-emerald-700"
+                    : "text-rose-700"
+                }`}
+              >
+                {saveMessage}
+              </p>
+            )}
+          </div>
         </div>
       )}
     </section>
