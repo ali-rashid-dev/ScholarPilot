@@ -9,6 +9,7 @@ import { DocumentsExtractor } from "@/components/documents-extractor";
 import { CheckerDashboard } from "@/components/checker-dashboard";
 import { PlannerTimeline } from "@/components/planner-timeline";
 import { RequirementsExtractor } from "@/components/requirements-extractor";
+import { DraftsPanel } from "@/components/drafts-panel";
 
 export default function Home() {
   return (
@@ -25,6 +26,9 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <a href="/audit" className="text-xs font-medium text-slate-600 hover:text-indigo-700">
+              Audit log
+            </a>
             <span className="hidden text-sm text-slate-500 sm:inline">Demo profile</span>
             <div className="grid size-9 place-items-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700">
               MC
@@ -59,6 +63,9 @@ export default function Home() {
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <CheckerDashboard />
           <PlannerTimeline />
+        </div>
+        <div className="mt-5">
+          <DraftsPanel />
         </div>
 
         <p className="mt-5 flex items-center justify-center gap-1.5 text-[10px] text-slate-400">

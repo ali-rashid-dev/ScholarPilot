@@ -164,15 +164,36 @@ export const PlanSchema = z.object({
 
 export const taskSchema = TaskSchema;
 
-export const draftSchema = z.object({
-  id: z.string().min(1).describe("Unique identifier for the draft."),
-  type: z.enum(["email", "sop"]).describe("Kind of draft."),
-  content: z.string().min(1).describe("Draft text."),
+export const DraftSchema = z.object({
+  id: z.string().uuid().describe("Unique identifier for the draft."),
+  type: z
+    .enum(["recommender_email", "document_request", "sop_outline"])
+    .describe("Kind of human-reviewed draft."),
+  task_id: z.string().nullable().describe("Related plan task ID, or null."),
+  requirement_id: z
+    .string()
+    .nullable()
+    .describe("Related program requirement ID, or null."),
+  subject: z.string().nullable().describe("Draft subject, or null for outlines."),
+  body: z.string().describe("Draft content for the human to review."),
+  placeholders: z
+    .array(z.string())
+    .describe("Bracketed values the human must fill in."),
   status: z
-    .enum(["pending", "approved", "edited", "rejected"])
-    .describe("Review status of the draft."),
-  created_at: z.string().datetime().describe("Draft creation timestamp in ISO format."),
+    .enum(["pending", "approved", "rejected"])
+    .describe("Human approval state."),
+  version: z.number().int().positive().describe("Draft revision number."),
+  created_at: z
+    .string()
+    .datetime()
+    .describe("Draft creation time in ISO format."),
+  decided_at: z
+    .string()
+    .datetime()
+    .nullable()
+    .describe("Time of the latest approval or rejection, or null."),
 });
+export const draftSchema = DraftSchema;
 
 export const requirementTypeSchema = RequirementSchema.shape.type;
 export const requirementSchema = RequirementSchema;
@@ -196,4 +217,4 @@ export type VerifiedRequirementsExtraction = Omit<
 export type CheckResult = z.infer<typeof CheckResultSchema>;
 export type Task = z.infer<typeof TaskSchema>;
 export type Plan = z.infer<typeof PlanSchema>;
-export type Draft = z.infer<typeof draftSchema>;
+export type Draft = z.infer<typeof DraftSchema>;

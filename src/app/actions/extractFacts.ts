@@ -199,30 +199,15 @@ export async function extractFactsAction(
     ];
 
     try {
-      const { db } = await import("@/lib/db");
-      const { auditLog } = await import("@/lib/db/schema");
-      await db.insert(auditLog).values(
-        results.map((result) => ({
-          action: "student_document_read",
-          entityType: "student_document",
-          metadata: {
-            filename: result.filename,
-            document_type:
-              result.status === "done" ? result.document_type : "unknown",
-            fact_count:
-              result.status === "done"
-                ? postProcessExtractedFacts([
-                    {
-                      upload_id: result.upload_id,
-                      filename: result.filename,
-                      document_type: result.document_type,
-                      facts: result.facts,
-                    },
-                  ]).facts.length
-                : 0,
-          },
-        })),
-      );
+      const { logEvent } = await import("@/lib/audit");
+      await logEvent({
+        timestamp: new Date().toISOString(),
+        actor: "agent",
+        action: "student_documents_read",
+        entity_type: "student_documents",
+        entity_id: null,
+        summary: `${documents.length} documents read; ${processed.facts.length} facts extracted`,
+      });
     } catch (error) {
       console.error(
         "Could not write document extraction audit entries.",
@@ -308,7 +293,6 @@ export async function confirmFactsAction(
     const { db } = await import("@/lib/db");
     const {
       applicationSettings,
-      auditLog,
       checkResults,
       documents,
       facts,
@@ -359,16 +343,17 @@ export async function confirmFactsAction(
       db
         .update(applicationSettings)
         .set({ planRevision: randomUUID(), updatedAt: new Date() }),
-      db.insert(auditLog).values({
-        action: "student_facts_confirmed",
-        entityType: "student_facts",
-        metadata: {
-          factCount: rows.length,
-          documentCount: parsedDocuments.data.length,
-        },
-      }),
     ] as const;
     await db.batch(confirmationQueries);
+    const { logEvent } = await import("@/lib/audit");
+    await logEvent({
+      timestamp: new Date().toISOString(),
+      actor: "human",
+      action: "student_facts_confirmed",
+      entity_type: "student_facts",
+      entity_id: null,
+      summary: `${rows.length} facts and ${parsedDocuments.data.length} documents confirmed`,
+    });
     return { ok: true, savedCount: rows.length };
   } catch (error) {
     console.error(

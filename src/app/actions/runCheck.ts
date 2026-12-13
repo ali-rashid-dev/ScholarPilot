@@ -22,6 +22,7 @@ export type RunCheckActionResult =
 export async function confirmRequirementsAction(
   serializedRequirements: string,
   deadline: string,
+  programName = "",
 ): Promise<{ ok: true; savedCount: number } | { ok: false; error: string }> {
   try {
     if (serializedRequirements.length > 500_000) {
@@ -29,6 +30,10 @@ export async function confirmRequirementsAction(
     }
     if (deadline && !isoDateStringSchema.safeParse(deadline).success) {
       return { ok: false, error: "The deadline must use YYYY-MM-DD format." };
+    }
+    const parsedProgramName = z.string().trim().max(200).safeParse(programName);
+    if (!parsedProgramName.success) {
+      return { ok: false, error: "Enter a program name under 200 characters." };
     }
     const parsedJson: unknown = JSON.parse(serializedRequirements);
     const parsed = z.array(RequirementSchema).max(500).safeParse(parsedJson);
@@ -45,7 +50,6 @@ export async function confirmRequirementsAction(
     const { db } = await import("@/lib/db");
     const {
       applicationSettings,
-      auditLog,
       checkResults,
       plannedTasks,
       requirements,
@@ -72,22 +76,28 @@ export async function confirmRequirementsAction(
         .values({
           id: "default",
           deadline: deadline || null,
+          programName: parsedProgramName.data || null,
           planRevision: crypto.randomUUID(),
         })
         .onConflictDoUpdate({
           target: applicationSettings.id,
           set: {
             deadline: deadline || null,
+            programName: parsedProgramName.data || null,
             planRevision: crypto.randomUUID(),
             updatedAt: new Date(),
           },
         }),
-      db.insert(auditLog).values({
-        action: "requirements_confirmed",
-        entityType: "requirements",
-        metadata: { requirementCount: parsed.data.length },
-      }),
     ]);
+    const { logEvent } = await import("@/lib/audit");
+    await logEvent({
+      timestamp: new Date().toISOString(),
+      actor: "human",
+      action: "requirements_confirmed",
+      entity_type: "requirements",
+      entity_id: null,
+      summary: `${parsed.data.length} requirements confirmed`,
+    });
 
     return { ok: true, savedCount: parsed.data.length };
   } catch (error) {
@@ -107,7 +117,6 @@ export async function runCheckAction(): Promise<RunCheckActionResult> {
     const { db } = await import("@/lib/db");
     const {
       applicationSettings,
-      auditLog,
       checkResults,
       documents,
       facts,
@@ -312,16 +321,14 @@ export async function runCheckAction(): Promise<RunCheckActionResult> {
       if (batchResults[0].length === 0) continue;
 
       try {
-        await db.insert(auditLog).values({
+        const { logEvent } = await import("@/lib/audit");
+        await logEvent({
+          timestamp: new Date().toISOString(),
+          actor: "agent",
           action: "requirements_checked",
-          entityType: "check_results",
-          metadata: {
-            total: summary.total,
-            met: summary.met,
-            missing: summary.missing,
-            expired: summary.expired,
-            unclear: summary.unclear,
-          },
+          entity_type: "check_results",
+          entity_id: null,
+          summary: `Check run: ${summary.met} met, ${summary.missing} missing, ${summary.expired} expired, ${summary.unclear} unclear`,
         });
       } catch (error) {
         console.error(
@@ -376,7 +383,7 @@ export async function overrideCheckResultAction(
     }
 
     const { db } = await import("@/lib/db");
-    const { applicationSettings, auditLog, checkResults, requirements } =
+    const { applicationSettings, checkResults, requirements } =
       await import("@/lib/db/schema");
     const [[current], [settings], [requirement]] = await Promise.all([
       db
@@ -465,11 +472,14 @@ export async function overrideCheckResultAction(
       };
     }
     try {
-      await db.insert(auditLog).values({
+      const { logEvent } = await import("@/lib/audit");
+      await logEvent({
+        timestamp: new Date().toISOString(),
+        actor: "human",
         action: "requirement_check_overridden",
-        entityType: "check_result",
-        entityId: parsed.data.requirementId,
-        metadata: { status: parsed.data.status },
+        entity_type: "check_result",
+        entity_id: parsed.data.requirementId,
+        summary: `Requirement status manually set to ${parsed.data.status}`,
       });
     } catch (error) {
       console.error(

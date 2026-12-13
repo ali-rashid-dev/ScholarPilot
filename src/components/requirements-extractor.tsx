@@ -95,6 +95,7 @@ export function RequirementsExtractor() {
       const response = await confirmRequirementsAction(
         JSON.stringify(extraction.requirements),
         extraction.deadline,
+        extraction.program_name,
       );
       if (!response.ok) {
         setSaveMessage(response.error);

@@ -30,7 +30,6 @@ async function loadAndSavePlan(
     const { db } = await import("@/lib/db");
     const {
       applicationSettings,
-      auditLog,
       checkResults,
       plannedTasks,
       requirements,
@@ -238,15 +237,14 @@ async function loadAndSavePlan(
       if (batchResults[0].length === 0) continue;
 
       try {
-        await db.insert(auditLog).values({
+        const { logEvent } = await import("@/lib/audit");
+        await logEvent({
+          timestamp: new Date().toISOString(),
+          actor: "agent",
           action: leadTimeChange ? "plan_lead_time_updated" : "deadline_plan_built",
-          entityType: "deadline_plan",
-          metadata: {
-            total: summary.total,
-            impossible: summary.impossible,
-            tight: summary.tight,
-            on_track: summary.on_track,
-          },
+          entity_type: "deadline_plan",
+          entity_id: null,
+          summary: `Plan built: ${summary.total} tasks, ${summary.impossible} impossible, ${summary.tight} tight, ${summary.on_track} on track`,
         });
       } catch (error) {
         console.error(
@@ -304,7 +302,7 @@ export async function setPlanTaskDoneAction(
 
   try {
     const { db } = await import("@/lib/db");
-    const { applicationSettings, auditLog, plannedTasks } =
+    const { applicationSettings, plannedTasks } =
       await import("@/lib/db/schema");
     const [existing] = await db
       .select({ id: plannedTasks.id })
@@ -357,10 +355,14 @@ export async function setPlanTaskDoneAction(
       return { ok: false, error: "That planned task is no longer available." };
     }
     try {
-      await db.insert(auditLog).values({
+      const { logEvent } = await import("@/lib/audit");
+      await logEvent({
+        timestamp: new Date().toISOString(),
+        actor: "human",
         action: completed ? "plan_task_completed" : "plan_task_reopened",
-        entityType: "deadline_plan",
-        metadata: { completed: completed ? 1 : 0 },
+        entity_type: "deadline_plan",
+        entity_id: parsedTaskId.data,
+        summary: completed ? "Plan task marked done by human" : "Plan task reopened by human",
       });
     } catch (error) {
       console.error(

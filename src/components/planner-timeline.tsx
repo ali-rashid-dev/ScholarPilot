@@ -8,6 +8,7 @@ import {
   setPlanTaskDoneAction,
   updatePlanTaskLeadTimeAction,
 } from "@/app/actions/buildPlan";
+import { generateDraft } from "@/app/actions/drafts";
 import { exportIcs } from "@/lib/ics";
 import { summarizePlan } from "@/lib/planner";
 import type { Plan, Task } from "@/lib/schemas";
@@ -34,6 +35,7 @@ export function PlannerTimeline() {
   const [leadDrafts, setLeadDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+  const [draftingTaskId, setDraftingTaskId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     setError("");
@@ -107,6 +109,29 @@ export function PlannerTimeline() {
         setError(response.error);
         refresh();
       }
+    });
+  }
+
+  function createTaskDraft(task: Task) {
+    const type = /recommendation|reference letter/i.test(
+      `${task.title} ${task.action_hint}`,
+    )
+      ? "recommender_email"
+      : "document_request";
+    setError("");
+    setDraftingTaskId(task.id);
+    startTransition(async () => {
+      const response = await generateDraft({
+        task_id: task.id,
+        requirement_id: task.requirement_id,
+        type,
+      });
+      setDraftingTaskId(null);
+      if (!response.ok) {
+        setError(response.error);
+        return;
+      }
+      window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
     });
   }
 
@@ -211,14 +236,14 @@ export function PlannerTimeline() {
               <span className="rounded bg-slate-100 px-1.5 py-0.5">optional</span>
             )}
           </div>
-          {canDraft && (
+          {canDraft && task.requirement_id && (
             <button
               type="button"
-              disabled
-              className="mt-2 rounded border border-slate-200 px-2 py-1 text-[10px] text-slate-400"
-              title="Draft message support is not available yet."
+              onClick={() => createTaskDraft(task)}
+              disabled={pending}
+              className="mt-2 rounded border border-indigo-200 px-2 py-1 text-[10px] font-medium text-indigo-700 disabled:opacity-50"
             >
-              Draft message
+              {draftingTaskId === task.id ? "Preparing draft..." : "Draft message"}
             </button>
           )}
         </div>

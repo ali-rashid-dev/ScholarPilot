@@ -6,6 +6,7 @@ import {
   overrideCheckResultAction,
   runCheckAction,
 } from "@/app/actions/runCheck";
+import { generateDraft } from "@/app/actions/drafts";
 import { summarize } from "@/lib/checker";
 import type {
   CheckResult,
@@ -31,6 +32,9 @@ export function CheckerDashboard() {
   const [error, setError] = useState("");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [draftingRequirementId, setDraftingRequirementId] = useState<string | null>(
+    null,
+  );
 
   const refresh = useCallback(() => {
     setError("");
@@ -104,6 +108,24 @@ export function CheckerDashboard() {
       });
       setResolvingId(null);
       window.dispatchEvent(new Event("scholarpilot:checks-updated"));
+    });
+  }
+
+  function createSopOutline(requirement: Requirement) {
+    setError("");
+    setDraftingRequirementId(requirement.id);
+    startTransition(async () => {
+      const response = await generateDraft({
+        task_id: null,
+        requirement_id: requirement.id,
+        type: "sop_outline",
+      });
+      setDraftingRequirementId(null);
+      if (!response.ok) {
+        setError(response.error);
+        return;
+      }
+      window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
     });
   }
 
@@ -199,6 +221,20 @@ export function CheckerDashboard() {
                         )}
                       </p>
                       <p className="mt-1 text-xs text-slate-600">{result.reason}</p>
+                      {/statement of purpose|\bsop\b|\bessay\b|personal statement/i.test(
+                        `${requirement.id} ${requirement.label} ${requirement.source_quote}`,
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => createSopOutline(requirement)}
+                          disabled={pending}
+                          className="mt-2 rounded border border-indigo-200 px-2 py-1 text-[10px] font-medium text-indigo-700 disabled:opacity-50"
+                        >
+                          {draftingRequirementId === requirement.id
+                            ? "Preparing outline..."
+                            : "Draft SOP outline"}
+                        </button>
+                      )}
                     </div>
                     <span
                       className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${statusStyles[result.status]}`}

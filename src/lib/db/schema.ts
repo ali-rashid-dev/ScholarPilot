@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  serial,
   text,
   timestamp,
   uuid,
@@ -66,6 +67,7 @@ export const checkResults = pgTable("check_results", {
 export const applicationSettings = pgTable("application_settings", {
   id: text("id").primaryKey().default("default"),
   deadline: date("deadline"),
+  programName: text("program_name"),
   planRevision: text("plan_revision").notNull().default("initial"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -102,18 +104,36 @@ export const plannedTasks = pgTable("planned_tasks", {
 
 export const drafts = pgTable("drafts", {
   id: uuid("id").primaryKey().defaultRandom(),
-  type: varchar("type", { length: 16 }).notNull(),
+  type: varchar("type", { length: 32 }).notNull(),
   content: text("content").notNull(),
   status: varchar("status", { length: 16 }).notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  taskId: text("task_id"),
+  requirementId: text("requirement_id"),
+  subject: text("subject"),
+  body: text("body").notNull().default(""),
+  placeholders: text("placeholders").array().notNull().default([]),
+  version: integer("version").notNull().default(1),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
 
 export const auditLog = pgTable("audit_log", {
   id: uuid("id").primaryKey().defaultRandom(),
+  seq: serial("seq").notNull(),
+  actor: varchar("actor", { length: 8 }).$type<"agent" | "human">().notNull().default("agent"),
   action: text("action").notNull(),
   entityType: text("entity_type").notNull(),
   entityId: text("entity_id"),
+  summary: text("summary").notNull().default("Legacy event"),
+  prevHash: text("prev_hash"),
+  hash: text("hash"),
   metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  timestamp: timestamp("timestamp", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("audit_log_seq_unique").on(table.seq)]);
+
+export const auditChainHead = pgTable("audit_chain_head", {
+  id: text("id").primaryKey(),
+  lastSeq: integer("last_seq").notNull(),
+  lastHash: text("last_hash").notNull(),
 });
