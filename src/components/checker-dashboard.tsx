@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/runCheck";
 import { generateDraft } from "@/app/actions/drafts";
 import { summarize } from "@/lib/checker";
+import { StatusBadge } from "@/components/status-badge";
 import type {
   CheckResult,
   Requirement,
@@ -18,13 +19,6 @@ type DashboardData = {
   requirements: Requirement[];
   results: CheckResult[];
   summary: CheckSummary;
-};
-
-const statusStyles: Record<CheckResult["status"], string> = {
-  met: "bg-emerald-50 text-emerald-700",
-  missing: "bg-rose-50 text-rose-700",
-  expired: "bg-orange-50 text-orange-800",
-  unclear: "bg-slate-100 text-slate-600",
 };
 
 export function CheckerDashboard() {
@@ -49,6 +43,26 @@ export function CheckerDashboard() {
         results: response.results,
         summary: response.summary,
       });
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:hero-results", {
+          detail: response.results.map((result) => ({
+            id: result.requirement_id,
+            label:
+              response.requirements.find(
+                (requirement) => requirement.id === result.requirement_id,
+              )?.label ?? result.requirement_id,
+            status: result.status,
+          })),
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:dashboard-state", {
+          detail: {
+            hasData: response.requirements.length > 0,
+            requirementsCount: response.requirements.length,
+          },
+        }),
+      );
       window.dispatchEvent(new Event("scholarpilot:checks-updated"));
     });
   }, []);
@@ -106,6 +120,21 @@ export function CheckerDashboard() {
           summary: summarize(results, current.requirements),
         };
       });
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:hero-results", {
+          detail: data?.results.map((result) => ({
+            id: result.requirement_id,
+            status:
+              result.requirement_id === requirementId
+                ? response.result.status
+                : result.status,
+            label:
+              data.requirements.find(
+                (requirement) => requirement.id === result.requirement_id,
+              )?.label ?? result.requirement_id,
+          })) ?? [],
+        }),
+      );
       setResolvingId(null);
       window.dispatchEvent(new Event("scholarpilot:checks-updated"));
     });
@@ -140,7 +169,14 @@ export function CheckerDashboard() {
   const progress = total === 0 ? 0 : Math.round((met / total) * 100);
 
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      onMouseLeave={() =>
+        window.dispatchEvent(
+          new CustomEvent("scholarpilot:requirement-hover", { detail: null }),
+        )
+      }
+    >
       <section
         aria-label="Application progress summary"
         className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
@@ -214,7 +250,24 @@ export function CheckerDashboard() {
               );
               if (!result) return null;
               return (
-                <article key={requirement.id} className="px-5 py-4">
+                <article
+                  key={requirement.id}
+                  className="requirement-check-card px-5 py-4"
+                  onMouseEnter={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("scholarpilot:requirement-hover", {
+                        detail: requirement.id,
+                      }),
+                    )
+                  }
+                  onFocus={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("scholarpilot:requirement-hover", {
+                        detail: requirement.id,
+                      }),
+                    )
+                  }
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[13px] font-medium text-slate-800">
@@ -241,11 +294,7 @@ export function CheckerDashboard() {
                         </button>
                       )}
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold capitalize ${statusStyles[result.status]}`}
-                    >
-                      {result.status}
-                    </span>
+                    <StatusBadge status={result.status} />
                   </div>
                   <blockquote className="mt-2 border-l-2 border-slate-200 pl-2 text-[11px] text-slate-500">
                     {requirement.source_quote}

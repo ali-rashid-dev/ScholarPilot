@@ -58,6 +58,12 @@ const demoTasks = [
   ["Write statement of purpose", "02 Jan 2027", "21 days", "on_track"],
 ] as const;
 
+const demoHeroResults: HeroResult[] = demoRequirements.map(([id, label, status]) => ({
+  id,
+  label,
+  status,
+}));
+
 export function DashboardShell({
   requirements,
   documents,
@@ -75,16 +81,30 @@ export function DashboardShell({
   const [results, setResults] = useState<HeroResult[]>([]);
   const [hasData, setHasData] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
+  const [tabCounts, setTabCounts] = useState<Record<DashboardTab, number>>({
+    requirements: 0,
+    documents: 0,
+    timeline: 0,
+  });
 
   useEffect(() => {
     const handleResults = (event: Event) => {
       const customEvent = event as CustomEvent<HeroResult[]>;
       setResults(customEvent.detail ?? []);
-      setHasData((customEvent.detail?.length ?? 0) > 0);
     };
     const handleDashboard = (event: Event) => {
-      const customEvent = event as CustomEvent<{ hasData: boolean }>;
+      const customEvent = event as CustomEvent<{
+        hasData: boolean;
+        requirementsCount?: number;
+        documentsCount?: number;
+        timelineCount?: number;
+      }>;
       setHasData(customEvent.detail?.hasData ?? false);
+      setTabCounts((current) => ({
+        requirements: customEvent.detail?.requirementsCount ?? current.requirements,
+        documents: customEvent.detail?.documentsCount ?? current.documents,
+        timeline: customEvent.detail?.timelineCount ?? current.timeline,
+      }));
     };
     const handleDeadline = (event: Event) => {
       const customEvent = event as CustomEvent<{ deadline: string }>;
@@ -101,60 +121,32 @@ export function DashboardShell({
   }, []);
 
   const visibleResults = demoMode
-    ? demoRequirements.map(([id, , status]) => ({
-        id,
-        status: status as CheckResult["status"],
-      }))
+    ? demoHeroResults
     : results;
   const counts = visibleResults.reduce(
     (total, result) => ({ ...total, [result.status]: total[result.status] + 1 }),
     { met: 0, missing: 0, expired: 0, unclear: 0 },
   );
   const allPanelsHaveData = hasData || demoMode;
+  const visibleTabCounts = demoMode
+    ? { requirements: 9, documents: 5, timeline: 3 }
+    : tabCounts;
 
   function loadDemo() {
     setDemoMode(true);
-    setProgramName("Meridian Future Leaders");
-    setDeadline("2027-03-15");
+  }
+
+  function focusProgramText() {
+    document.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
   }
 
   return (
     <div className="scholarpilot-app">
-      <header className="site-header">
-        <div className="site-header-inner">
-          <Link href="/" className="wordmark" aria-label="ScholarPilot home">
-            <span className="wordmark-mark">
-              <FileText size={19} aria-hidden="true" />
-            </span>
-            <span>ScholarPilot</span>
-          </Link>
-          <div className="header-program">
-            <label htmlFor="program-name">Program</label>
-            <input
-              id="program-name"
-              value={programName}
-              onChange={(event) => setProgramName(event.target.value)}
-              aria-label="Program name"
-            />
-          </div>
-          <div className="header-links">
-            <span className="deadline-chip">
-              <CalendarDays size={14} aria-hidden="true" />
-              {deadline
-                ? `Deadline: ${new Date(`${deadline}T12:00:00`).toLocaleDateString(
-                    "en-GB",
-                    { day: "numeric", month: "short", year: "numeric" },
-                  )}`
-                : "Deadline: add a date"}
-            </span>
-            <a href="#drafts">Drafts</a>
-            <Link href="/audit">Audit log <ArrowUpRight size={13} /></Link>
-          </div>
-        </div>
-        <p className="tagline">
-          Your documents, checked. Your deadlines, planned. You press submit.
-        </p>
-      </header>
+      <Header
+        programName={programName}
+        onProgramNameChange={setProgramName}
+        deadline={demoMode ? "2027-03-15" : deadline}
+      />
 
       <main className="dashboard-main">
         <section className="hero-wrap" aria-label="Application overview">
@@ -165,15 +157,6 @@ export function DashboardShell({
           </div>
           <div className="hero-art">
             <HeroScene results={visibleResults} />
-            <div className="hero-caption">
-              <span className="caption-label">APPLICATION SNAPSHOT</span>
-              <div className="summary-badges">
-                <StatusBadge status="met" count={counts.met} />
-                <StatusBadge status="missing" count={counts.missing} />
-                <StatusBadge status="expired" count={counts.expired} />
-                <StatusBadge status="unclear" count={counts.unclear} />
-              </div>
-            </div>
           </div>
           {!allPanelsHaveData && !demoMode && (
             <button type="button" className="demo-button" onClick={loadDemo}>
@@ -191,14 +174,30 @@ export function DashboardShell({
           )}
         </section>
 
-        <MobileTabBar activeTab={activeTab} onChange={setActiveTab} />
+        <SummaryBar counts={counts} />
+
+        <MobileTabBar
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          counts={visibleTabCounts}
+        />
 
         {demoMode ? (
           <DemoPanels activeTab={activeTab} />
         ) : (
           <div className="workspace-grid" data-active-tab={activeTab}>
             <section id="requirements" className="workspace-panel panel-requirements">
-              <div className="panel-scroll">{requirements}</div>
+              <div className="panel-scroll">
+                {!hasData && (
+                  <EmptyState
+                    title="Start with the scholarship page"
+                    description="Paste the official program details and ScholarPilot will organize every requirement."
+                    action="Paste a scholarship page to begin"
+                    onAction={focusProgramText}
+                  />
+                )}
+                {requirements}
+              </div>
             </section>
             <section id="documents" className="workspace-panel panel-documents">
               <div className="panel-scroll">{documents}</div>
@@ -220,6 +219,83 @@ export function DashboardShell({
         <span className="footer-mark"><Check size={14} aria-hidden="true" /></span>
         ScholarPilot prepares. You send.
       </footer>
+    </div>
+  );
+}
+
+function Header({
+  programName,
+  onProgramNameChange,
+  deadline,
+}: {
+  programName: string;
+  onProgramNameChange: (value: string) => void;
+  deadline: string | null;
+}) {
+  const daysLeft = deadline
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(`${deadline}T00:00:00`).getTime() -
+            new Date(new Date().toDateString()).getTime()) /
+            86_400_000,
+        ),
+      )
+    : null;
+
+  return (
+    <header className="site-header">
+      <div className="site-header-inner">
+        <Link href="/" className="wordmark" aria-label="ScholarPilot home">
+          <span className="wordmark-mark">
+            <FileText size={19} aria-hidden="true" />
+          </span>
+          <span>ScholarPilot</span>
+        </Link>
+        <div className="header-program">
+          <label htmlFor="program-name">Program</label>
+          <input
+            id="program-name"
+            value={programName}
+            onChange={(event) => onProgramNameChange(event.target.value)}
+            aria-label="Program name"
+          />
+        </div>
+        <div className="header-links">
+          <span className="deadline-chip">
+            <CalendarDays size={14} aria-hidden="true" />
+            {deadline
+              ? `Deadline: ${new Date(`${deadline}T12:00:00`).toLocaleDateString(
+                  "en-GB",
+                  { day: "numeric", month: "short", year: "numeric" },
+                )}, ${daysLeft} days left`
+              : "Deadline: add a date"}
+          </span>
+          <a href="#drafts">Drafts</a>
+          <Link href="/audit">Audit log <ArrowUpRight size={13} /></Link>
+        </div>
+      </div>
+      <p className="tagline">
+        Your documents, checked. Your deadlines, planned. You press submit.
+      </p>
+    </header>
+  );
+}
+
+function SummaryBar({
+  counts,
+}: {
+  counts: Record<CheckResult["status"], number>;
+}) {
+  return (
+    <div className="hero-caption" aria-label="Requirements summary">
+      <span className="caption-label">APPLICATION SNAPSHOT</span>
+      <div className="summary-badges">
+        <StatusBadge status="met" count={counts.met} />
+        <StatusBadge status="missing" count={counts.missing} />
+        <StatusBadge status="expired" count={counts.expired} />
+        <StatusBadge status="unclear" count={counts.unclear} />
+      </div>
     </div>
   );
 }

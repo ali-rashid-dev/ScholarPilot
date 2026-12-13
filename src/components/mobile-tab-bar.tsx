@@ -17,9 +17,11 @@ const tabs: {
 export function MobileTabBar({
   activeTab,
   onChange,
+  counts,
 }: {
   activeTab: DashboardTab;
   onChange: (tab: DashboardTab) => void;
+  counts: Record<DashboardTab, number>;
 }) {
   return (
     <nav className="mobile-tab-bar" aria-label="Application panels">
@@ -34,9 +36,7 @@ export function MobileTabBar({
         >
           <span className="mobile-tab-icon">
             <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
-            <span className="tab-count" aria-hidden="true">
-              {id === "requirements" ? 9 : id === "documents" ? 5 : 3}
-            </span>
+            <span className="tab-count" aria-hidden="true">{counts[id]}</span>
           </span>
           <span>{label}</span>
         </button>

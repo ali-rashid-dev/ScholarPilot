@@ -129,6 +129,14 @@ export function DocumentsExtractor() {
 
       setFacts(result.facts);
       setDocuments(result.documents);
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:dashboard-state", {
+          detail: {
+            hasData: result.documents.length > 0 || result.facts.length > 0,
+            documentsCount: result.documents.length,
+          },
+        }),
+      );
       setWarnings(result.warnings);
       setFiles((current) =>
         current.map((entry, index) => {
@@ -332,6 +340,14 @@ export function DocumentsExtractor() {
           </div>
         )}
 
+        {extracting && (
+          <div className="paper-skeleton-list" role="status" aria-label="Reading documents">
+            {Array.from({ length: 2 }, (_, index) => (
+              <div className="paper-skeleton" key={index} />
+            ))}
+          </div>
+        )}
+
         {error && (
           <p
             role="alert"
@@ -383,8 +399,8 @@ export function DocumentsExtractor() {
             )}
 
             {facts.length > 0 && (
-            <div className="overflow-x-auto rounded-lg border border-slate-100">
-              <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+            <div className="facts-table-wrap overflow-x-auto rounded-lg border border-slate-100">
+              <table className="facts-table w-full min-w-[1050px] border-collapse text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-3 py-2.5">Key</th>

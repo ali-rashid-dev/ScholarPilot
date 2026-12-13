@@ -1,7 +1,17 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { Check, CircleAlert, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import {
+  BadgeCheck,
+  CalendarDays,
+  Check,
+  CircleAlert,
+  FileCheck2,
+  Gauge,
+  LoaderCircle,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { extractRequirementsAction } from "@/app/actions/extractRequirements";
 import { confirmRequirementsAction } from "@/app/actions/runCheck";
 import {
@@ -30,6 +40,13 @@ const requirementTypes: RequirementType[] = [
   "deadline",
   "eligibility",
 ];
+
+const requirementTypeIcons: Record<RequirementType, typeof FileCheck2> = {
+  document: FileCheck2,
+  score: Gauge,
+  deadline: CalendarDays,
+  eligibility: BadgeCheck,
+};
 
 const thresholdOperators: ThresholdOperator[] = [
   ">=",
@@ -102,6 +119,14 @@ export function RequirementsExtractor() {
         return;
       }
       setSaveMessage(`${response.savedCount} requirements confirmed.`);
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:dashboard-state", {
+          detail: {
+            hasData: true,
+            requirementsCount: response.savedCount,
+          },
+        }),
+      );
       window.dispatchEvent(new Event("scholarpilot:data-updated"));
     });
   }
@@ -256,6 +281,14 @@ export function RequirementsExtractor() {
         </button>
       </form>
 
+      {pending && (
+        <div className="paper-skeleton-list" role="status" aria-label="Organizing requirements">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div className="paper-skeleton" key={index} />
+          ))}
+        </div>
+      )}
+
       {result && !result.ok && (
         <p
           role="alert"
@@ -310,8 +343,8 @@ export function RequirementsExtractor() {
             </ul>
           )}
 
-          <div className="overflow-x-auto border-t border-slate-100">
-            <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+          <div className="requirements-table-wrap requirement-table-wrap border-t border-slate-100">
+            <table className="requirement-table w-full min-w-[1050px] border-collapse text-left text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-3 py-2.5">Label / ID</th>
@@ -327,7 +360,31 @@ export function RequirementsExtractor() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {extraction.requirements.map((requirement, index) => (
-                  <tr key={`${requirement.id}-${index}`} className="align-top">
+                  <tr
+                    key={`${requirement.id}-${index}`}
+                    className="align-top"
+                    onMouseEnter={() =>
+                      window.dispatchEvent(
+                        new CustomEvent("scholarpilot:requirement-hover", {
+                          detail: requirement.id,
+                        }),
+                      )
+                    }
+                    onMouseLeave={() =>
+                      window.dispatchEvent(
+                        new CustomEvent("scholarpilot:requirement-hover", {
+                          detail: null,
+                        }),
+                      )
+                    }
+                    onFocus={() =>
+                      window.dispatchEvent(
+                        new CustomEvent("scholarpilot:requirement-hover", {
+                          detail: requirement.id,
+                        }),
+                      )
+                    }
+                  >
                     <td className="space-y-1.5 px-3 py-3">
                       <input
                         aria-label="Requirement label"
@@ -390,6 +447,11 @@ export function RequirementsExtractor() {
                       </select>
                     </td>
                     <td className="px-3 py-3">
+                      {(() => {
+                        const TypeIcon = requirementTypeIcons[requirement.type];
+                        return (
+                          <span className="inline-flex items-center gap-1.5">
+                            <TypeIcon size={14} aria-hidden="true" />
                       <select
                         aria-label="Requirement type"
                         value={requirement.type}
@@ -405,6 +467,9 @@ export function RequirementsExtractor() {
                           </option>
                         ))}
                       </select>
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-3">
                       <label className="flex items-center gap-1.5">

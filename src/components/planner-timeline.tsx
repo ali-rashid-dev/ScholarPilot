@@ -11,6 +11,7 @@ import {
 import { generateDraft } from "@/app/actions/drafts";
 import { exportIcs } from "@/lib/ics";
 import { summarizePlan } from "@/lib/planner";
+import { StatusBadge } from "@/components/status-badge";
 import type { Plan, Task } from "@/lib/schemas";
 import type { PlanSummary } from "@/lib/planner";
 
@@ -18,12 +19,6 @@ type PlanState = {
   plan: Plan;
   summary: PlanSummary;
   completedTaskIds: string[];
-};
-
-const statusStyles: Record<Task["status"], string> = {
-  on_track: "bg-emerald-50 text-emerald-700",
-  tight: "bg-amber-50 text-amber-800",
-  impossible: "bg-rose-50 text-rose-700",
 };
 
 function formatPlanDate(value: string): string {
@@ -47,6 +42,19 @@ export function PlannerTimeline() {
         return;
       }
       setData(response);
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:plan-updated", {
+          detail: { deadline: response.plan.deadline },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:dashboard-state", {
+          detail: {
+            hasData: true,
+            timelineCount: response.plan.tasks.length,
+          },
+        }),
+      );
       setLeadDrafts(
         Object.fromEntries(
           response.plan.tasks.map((task) => [task.id, String(task.lead_days)]),
@@ -83,6 +91,11 @@ export function PlannerTimeline() {
         return;
       }
       setData(response);
+      window.dispatchEvent(
+        new CustomEvent("scholarpilot:plan-updated", {
+          detail: { deadline: response.plan.deadline },
+        }),
+      );
       setLeadDrafts(
         Object.fromEntries(
           response.plan.tasks.map((item) => [item.id, String(item.lead_days)]),
@@ -169,17 +182,16 @@ export function PlannerTimeline() {
       );
 
     return (
-      <article key={task.id} className="relative flex gap-3 pb-5 last:pb-0">
+      <article key={task.id} className="timeline-task relative flex gap-3 pb-5 last:pb-0">
         <span
-          className={`relative mt-1 size-[11px] shrink-0 rounded-full border-2 ${
-            isDone
-              ? "border-emerald-500 bg-emerald-500"
+          className={`timeline-status-dot ${
+            isDone || task.status === "on_track"
+              ? "timeline-dot-met"
               : task.status === "impossible"
-              ? "border-rose-500 bg-rose-500"
-              : task.status === "tight"
-                ? "border-amber-500 bg-amber-500"
-                : "border-emerald-500 bg-emerald-500"
+                ? "timeline-dot-impossible"
+                : "timeline-dot-tight"
           }`}
+          aria-hidden="true"
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -196,13 +208,10 @@ export function PlannerTimeline() {
                 {task.title}
               </span>
             </label>
-            <span
-              className={`rounded-full px-2 py-1 text-[10px] font-semibold ${
-                isDone ? "bg-emerald-50 text-emerald-700" : statusStyles[task.status]
-              }`}
-            >
-              {isDone ? "done" : task.status.replace("_", " ")}
-            </span>
+            <StatusBadge
+              status={isDone ? "done" : task.status}
+              label={isDone ? "Done" : task.status.replace("_", " ")}
+            />
           </div>
           <p className="mt-1 text-[10px] font-medium text-indigo-700">
             Start by {formatPlanDate(task.start_by)} · complete by{" "}
@@ -306,7 +315,7 @@ export function PlannerTimeline() {
         )}
 
         {impossibleTasks.length > 0 && data && (
-          <div className="mb-5 rounded-lg border border-rose-200 bg-rose-50 p-3.5">
+          <div className="impossible-task-banner mb-5 rounded-lg border p-3.5">
             <p className="text-xs font-semibold text-rose-800">
               {data.summary.headline}
             </p>

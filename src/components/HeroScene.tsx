@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { CheckResult } from "@/lib/schemas";
 
@@ -37,8 +37,7 @@ type Sheet = {
 
 export function HeroScene({ results }: { results: HeroSceneResult[] }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const [hovered, setHovered] = useState<{
+  const hoveredRef = useRef<{
     label: string;
     x: number;
     y: number;
@@ -56,13 +55,13 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
         powerPreference: "low-power",
       });
     } catch {
-      setUnavailable(true);
+      host.dataset.webglUnavailable = "true";
       return;
     }
 
-    setUnavailable(false);
+    delete host.dataset.webglUnavailable;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(33, 1, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 100);
     camera.position.set(0, 0, 13);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x000000, 0);
@@ -80,21 +79,21 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
     scene.add(application);
     const sheetsGroup = new THREE.Group();
     application.add(sheetsGroup);
-    const source = results.length > 0 ? results : demoSheets;
-    const activeSource = { current: source };
+    const source = demoSheets;
     const sheets: Sheet[] = [];
-    const paperGeometry = new THREE.BoxGeometry(1.38, 0.92, 0.045);
-    const bandGeometry = new THREE.BoxGeometry(1.38, 0.11, 0.015);
+    const paperGeometry = new THREE.BoxGeometry(1.48, 1.02, 0.045);
+    const edgeGeometry = new THREE.EdgesGeometry(paperGeometry);
+    const bandGeometry = new THREE.BoxGeometry(1.48, 0.12, 0.015);
 
     source.forEach((result, index) => {
       const spread = index - (source.length - 1) / 2;
       const root = new THREE.Group();
-      root.position.set(spread * 0.84, -Math.abs(spread) * 0.08, -Math.abs(spread) * 0.15);
-      root.rotation.z = spread * -0.035;
+      root.position.set(spread * 0.9, -Math.abs(spread) * 0.13, -Math.abs(spread) * 0.12);
+      root.rotation.z = spread * -0.045;
       sheetsGroup.add(root);
 
       const paperMaterial = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: 0xfffdfa,
         roughness: 0.86,
         metalness: 0,
       });
@@ -102,13 +101,24 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
       paper.castShadow = false;
       root.add(paper);
 
+      const edge = new THREE.LineSegments(
+        edgeGeometry,
+        new THREE.LineBasicMaterial({
+          color: 0xe7d9ca,
+          transparent: true,
+          opacity: 0.8,
+        }),
+      );
+      edge.position.z = 0.03;
+      root.add(edge);
+
       const material = new THREE.MeshStandardMaterial({
         color: bandColor[result.status],
         roughness: 0.88,
         metalness: 0,
       });
       const band = new THREE.Mesh(bandGeometry, material);
-      band.position.set(0, 0.405, 0.035);
+      band.position.set(0, 0.45, 0.035);
       root.add(band);
 
       sheets.push({
@@ -133,9 +143,8 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
         depthWrite: false,
       }),
     );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.scale.set(1.4, 0.35, 1);
-    shadow.position.set(0, -2.05, -0.8);
+    shadow.scale.set(1.35, 0.32, 1);
+    shadow.position.set(0, -1.85, -0.8);
     application.add(shadow);
 
     const planeGeometry = new THREE.BufferGeometry();
@@ -215,7 +224,9 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
 
       raycaster.setFromCamera(pointer, camera);
       const hit = raycaster.intersectObjects(
-        sheets.flatMap((sheet) => [sheet.paper, sheet.band]),
+        sheets
+          .filter((sheet) => sheet.root.visible)
+          .flatMap((sheet) => [sheet.paper, sheet.band]),
         false,
       )[0];
       if (hit) {
@@ -224,18 +235,24 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
         );
         if (sheet) {
           const rect = host.getBoundingClientRect();
-          setHovered((current) =>
-            current?.label === sheet.label
-              ? current
-              : {
-                  label: sheet.label,
-                  x: hit.point.x * 24 + rect.width / 2,
-                  y: -hit.point.y * 24 + rect.height / 2 - 16,
-                },
-          );
+          if (hoveredRef.current?.label !== sheet.label) {
+            hoveredRef.current = {
+              label: sheet.label,
+              x: hit.point.x * 24 + rect.width / 2,
+              y: -hit.point.y * 24 + rect.height / 2 - 16,
+            };
+            const tooltip = host.querySelector<HTMLElement>(".hero-tooltip");
+            if (tooltip) {
+              tooltip.textContent = sheet.label;
+              tooltip.style.left = `${Math.max(12, hoveredRef.current.x)}px`;
+              tooltip.style.top = `${Math.max(12, hoveredRef.current.y)}px`;
+            }
+            host.dataset.hovering = "true";
+          }
         }
       } else {
-        setHovered(null);
+        hoveredRef.current = null;
+        host.dataset.hovering = "false";
       }
       renderer.render(scene, camera);
       if (!reduced) frameId = window.requestAnimationFrame(renderFrame);
@@ -257,7 +274,10 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
       if (!width || !height) return;
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
-      camera.position.z = width < 600 ? 15.5 : 13;
+      const aspect = Math.max(width / height, 1);
+      camera.fov =
+        (2 * Math.atan(Math.tan((28 * Math.PI) / 180) / aspect) * 180) /
+        Math.PI;
       camera.updateProjectionMatrix();
       if (reducedMotion.matches) renderer.render(scene, camera);
     });
@@ -289,7 +309,8 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
     const handlePointerLeave = () => {
       pointer.set(-2, -2);
       targetTilt.set(0, 0);
-      setHovered(null);
+      hoveredRef.current = null;
+      host.dataset.hovering = "false";
     };
     const handleRequirementHover = (event: Event) => {
       const id = (event as CustomEvent<string | null>).detail;
@@ -301,10 +322,11 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
     };
     const handleStatusUpdate = (event: Event) => {
       const updated = (event as CustomEvent<HeroSceneResult[]>).detail ?? [];
-      activeSource.current = updated.length > 0 ? updated : demoSheets;
-      activeSource.current.forEach((result, index) => {
-        const sheet = sheets[index];
-        if (!sheet) return;
+      const active = updated.length > 0 ? updated : demoSheets;
+      sheets.forEach((sheet, index) => {
+        const result = active[index];
+        sheet.root.visible = result !== undefined;
+        if (!result) return;
         sheet.id = result.id;
         sheet.label = result.label ?? result.id;
         const next = new THREE.Color(bandColor[result.status]);
@@ -321,7 +343,7 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
     document.addEventListener("visibilitychange", handleVisibility);
     reducedMotion.addEventListener("change", handleMotionChange);
     window.addEventListener("scholarpilot:requirement-hover", handleRequirementHover);
-    window.addEventListener("scholarpilot:hero-results", handleStatusUpdate);
+    window.addEventListener("scholarpilot:hero-statuses", handleStatusUpdate);
     start();
 
     return () => {
@@ -333,9 +355,9 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
       document.removeEventListener("visibilitychange", handleVisibility);
       reducedMotion.removeEventListener("change", handleMotionChange);
       window.removeEventListener("scholarpilot:requirement-hover", handleRequirementHover);
-      window.removeEventListener("scholarpilot:hero-results", handleStatusUpdate);
+      window.removeEventListener("scholarpilot:hero-statuses", handleStatusUpdate);
       scene.traverse((object) => {
-        if (object instanceof THREE.Mesh) {
+        if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
           object.geometry.dispose();
           const materials = Array.isArray(object.material)
             ? object.material
@@ -351,27 +373,18 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
   useEffect(() => {
     const active = results.length > 0 ? results : demoSheets;
     window.dispatchEvent(
-      new CustomEvent("scholarpilot:hero-results", { detail: active }),
+      new CustomEvent("scholarpilot:hero-statuses", { detail: active }),
     );
   }, [results]);
 
   return (
     <div ref={hostRef} className="hero-scene" aria-label="Illustration of the application as floating paper sheets">
-      {unavailable && (
-        <div className="hero-static-fallback" aria-hidden="true">
-          {Array.from({ length: 5 }, (_, index) => (
-            <span key={index} style={{ ["--sheet-index" as string]: index }} />
-          ))}
-        </div>
-      )}
-      {hovered && !unavailable && (
-        <span
-          className="hero-tooltip"
-          style={{ left: Math.max(12, hovered.x), top: Math.max(12, hovered.y) }}
-        >
-          {hovered.label}
-        </span>
-      )}
+      <div className="hero-static-fallback" aria-hidden="true">
+        {Array.from({ length: 5 }, (_, index) => (
+          <span key={index} style={{ ["--sheet-index" as string]: index }} />
+        ))}
+      </div>
+      <span className="hero-tooltip" aria-hidden="true" />
     </div>
   );
 }
