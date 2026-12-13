@@ -172,9 +172,14 @@ async function loadAndSavePlan(
                 priority: sql<"mandatory" | "optional">`${task.priority}`.as(
                   "priority",
                 ),
-                dependsOn: sql<string[]>`${task.depends_on}::text[]`.as(
-                  "dependsOn",
-                ),
+                dependsOn: (
+                  task.depends_on.length === 0
+                    ? sql`ARRAY[]::text[]`
+                    : sql`ARRAY[${sql.join(
+                        task.depends_on.map((dependency) => sql`${dependency}`),
+                        sql`, `,
+                      )}]::text[]`
+                ).as("dependsOn"),
                 reason: sql<string>`${task.reason}`.as("reason"),
                 actionHint: sql<string>`${task.action_hint}`.as("actionHint"),
                 completed: sql<boolean>`${completedById.get(task.id) ?? false}::boolean`.as(

@@ -128,5 +128,8 @@ describe("document fact post-processing", () => {
       "00000000-0000-4000-8000-000000000001",
       "00000000-0000-4000-8000-000000000002",
     ]);
+    expect(result.warnings).toContain(
+      "Conflicting values were found for ielts_overall across documents.",
+    );
   });
 });
