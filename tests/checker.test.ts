@@ -10,6 +10,7 @@ const makeRequirement = (
   label: "Transcript",
   type: "document",
   mandatory: true,
+  threshold: null,
   source_quote: "Provide an official transcript.",
   ...overrides,
 });
@@ -17,6 +18,7 @@ const makeFact = (overrides: Partial<StudentFact> = {}): StudentFact => ({
   key: "Transcript",
   value: "Official transcript",
   source_document: "transcript.pdf",
+  expiry_date: null,
   ...overrides,
 });
 
@@ -43,7 +45,12 @@ describe("deterministic requirement checker", () => {
 
   it("flags an IELTS result older than two years", () => {
     const result = checkRequirement(
-      makeRequirement({ id: "ielts", label: "IELTS score", type: "score", threshold: 6.5 }),
+      makeRequirement({
+        id: "ielts",
+        label: "IELTS score",
+        type: "score",
+        threshold: { operator: ">=", value: 6.5, unit: null },
+      }),
       [makeFact({ key: "IELTS", value: "7.0", issued_date: "2023-02-28" })],
       { asOf },
     );
@@ -53,7 +60,12 @@ describe("deterministic requirement checker", () => {
 
   it("accepts an IELTS result that is exactly two years old", () => {
     const result = checkRequirement(
-      makeRequirement({ id: "ielts", label: "IELTS score", type: "score", threshold: 6.5 }),
+      makeRequirement({
+        id: "ielts",
+        label: "IELTS score",
+        type: "score",
+        threshold: { operator: ">=", value: 6.5, unit: null },
+      }),
       [makeFact({ key: "IELTS", value: "7.0", issued_date: "2024-03-01" })],
       { asOf },
     );
@@ -63,7 +75,12 @@ describe("deterministic requirement checker", () => {
 
   it("accepts a CGPA exactly at the minimum threshold", () => {
     const result = checkRequirement(
-      makeRequirement({ id: "cgpa", label: "CGPA", type: "score", threshold: 3.5 }),
+      makeRequirement({
+        id: "cgpa",
+        label: "CGPA",
+        type: "score",
+        threshold: { operator: ">=", value: 3.5, unit: null },
+      }),
       [makeFact({ key: "CGPA", value: "3.5" })],
       { asOf },
     );

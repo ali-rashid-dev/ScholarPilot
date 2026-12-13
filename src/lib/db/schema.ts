@@ -24,6 +24,11 @@ export const facts = pgTable("facts", {
   key: text("key").notNull(),
   value: text("value").notNull(),
   sourceDocument: text("source_document").notNull(),
+  evidence: text("evidence").notNull().default(""),
+  confidence: varchar("confidence", { length: 8 })
+    .$type<"high" | "medium" | "low">()
+    .notNull()
+    .default("medium"),
   expiryDate: date("expiry_date"),
   issuedDate: date("issued_date"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

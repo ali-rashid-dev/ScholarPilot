@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   BadgeCheck,
   BookOpenCheck,
   CalendarDays,
@@ -7,14 +6,14 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
-  FileCheck2,
   FileText,
   GraduationCap,
   Plus,
   Sparkles,
-  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DocumentsExtractor } from "@/components/documents-extractor";
+import { RequirementsExtractor } from "@/components/requirements-extractor";
 
 type RequirementStatus = "met" | "missing" | "at risk" | "review";
 
@@ -32,12 +31,6 @@ const requirements: {
   { label: "Financial need statement", detail: "Not found in documents", status: "missing" },
   { label: "English proficiency score", detail: "IELTS score report needed", status: "missing" },
   { label: "Community involvement", detail: "Confirm eligible activities", status: "review" },
-];
-
-const documents = [
-  { name: "Official transcript.pdf", meta: "Uploaded today · Verified", icon: FileCheck2 },
-  { name: "Passport scan.pdf", meta: "Uploaded yesterday · Expires Sep 2027", icon: FileText },
-  { name: "Recommendation letters", meta: "2 documents · Verified", icon: FileCheck2 },
 ];
 
 const timeline = [
@@ -131,6 +124,9 @@ export default function Home() {
           </Button>
         </section>
 
+        <RequirementsExtractor />
+        <DocumentsExtractor />
+
         <section
           aria-label="Application progress summary"
           className="mb-6 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:gap-6 sm:px-5"
@@ -160,7 +156,7 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="grid items-start gap-5 xl:grid-cols-[1.12fr_0.88fr_0.92fr]">
+        <div className="grid items-start gap-5 xl:grid-cols-2">
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <PanelHeading icon={BookOpenCheck} title="Requirements" count="9 total" />
             <div className="divide-y divide-slate-100">
@@ -178,57 +174,6 @@ export default function Home() {
               View scholarship requirements
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
-          </section>
-
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <PanelHeading icon={FileText} title="Documents" count="3 uploaded" />
-            <div className="space-y-3 p-4">
-              {documents.map(({ name, meta, icon: Icon }) => (
-                <div key={name} className="flex items-center gap-3 rounded-lg border border-slate-100 p-3">
-                  <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-700">
-                    <Icon className="size-[17px]" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-slate-800">{name}</p>
-                    <p className="mt-1 text-[10px] text-slate-500">{meta}</p>
-                  </div>
-                  <ArrowUpRight className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
-                </div>
-              ))}
-              <button className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 py-3 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700">
-                <Upload className="size-4" aria-hidden="true" />
-                Upload a document
-              </button>
-            </div>
-
-            <div className="mx-4 mb-4 rounded-lg bg-indigo-50/70 p-3.5">
-              <div className="flex items-start gap-2.5">
-                <Sparkles className="mt-0.5 size-4 shrink-0 text-indigo-600" aria-hidden="true" />
-                <div>
-                  <p className="text-xs font-semibold text-indigo-950">Document check complete</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-indigo-800/80">
-                    We found 3 documents that match this scholarship&apos;s requirements.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 p-4">
-              <div className="mb-3 flex items-center gap-2">
-                <FileText className="size-4 text-slate-500" aria-hidden="true" />
-                <h3 className="text-xs font-semibold">Drafts for your review</h3>
-                <span className="ml-auto rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">1 awaiting you</span>
-              </div>
-              <div className="rounded-lg border border-slate-100 p-3">
-                <p className="text-xs font-medium">Personal statement — first draft</p>
-                <p className="mt-1 text-[10px] text-slate-500">AI-assisted · You decide what gets used</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button size="sm" className="h-7 rounded-md bg-indigo-600 px-2.5 text-[11px] text-white hover:bg-indigo-700">Approve</Button>
-                  <Button size="sm" variant="outline" className="h-7 rounded-md px-2.5 text-[11px]">Edit</Button>
-                  <Button size="sm" variant="outline" className="h-7 rounded-md border-rose-200 px-2.5 text-[11px] text-rose-700 hover:bg-rose-50">Reject</Button>
-                </div>
-              </div>
-            </div>
           </section>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

@@ -44,8 +44,9 @@ function result(
   requirement: Requirement,
   status: CheckResult["status"],
   reason: string,
+  factKey: string | null = null,
 ): CheckResult {
-  return { requirement_id: requirement.id, status, reason };
+  return { requirement_id: requirement.id, status, reason, fact_key: factKey };
 }
 
 export function checkRequirement(
@@ -56,9 +57,10 @@ export function checkRequirement(
   const asOf = options.asOf ?? new Date();
 
   if (requirement.type === "deadline") {
-    const deadline = parseDate(options.deadline) ?? parseDate(
-      typeof requirement.threshold === "string" ? requirement.threshold : null,
-    );
+    const thresholdValue = requirement.threshold?.value;
+    const deadline =
+      parseDate(options.deadline) ??
+      parseDate(typeof thresholdValue === "string" ? thresholdValue : null);
     if (!deadline) {
       return result(requirement, "unclear", "The deadline date is not available.");
     }
@@ -78,6 +80,7 @@ export function checkRequirement(
     );
   }
 
+  const factKey = fact.key;
   const expiryDate = parseDate(fact.expiry_date);
   const deadline = parseDate(options.deadline);
   if (expiryDate) {
@@ -92,6 +95,7 @@ export function checkRequirement(
         normalize(requirement.label).includes("passport") && deadline
           ? "The passport expires before six months beyond the application deadline."
           : `${fact.key} expired on ${fact.expiry_date}.`,
+        factKey,
       );
     }
   }
@@ -99,7 +103,7 @@ export function checkRequirement(
   if (normalize(requirement.label).includes("ielts") && fact.issued_date) {
     const issuedDate = parseDate(fact.issued_date);
     if (!issuedDate) {
-      return result(requirement, "unclear", "The IELTS test date is invalid.");
+      return result(requirement, "unclear", "The IELTS test date is invalid.", factKey);
     }
     if (
       isAfter(
@@ -111,29 +115,66 @@ export function checkRequirement(
         requirement,
         "expired",
         `The IELTS result is more than two years old (taken ${fact.issued_date}).`,
+        factKey,
       );
     }
   }
 
   if (requirement.type === "score") {
-    const score = Number.parseFloat(fact.value);
-    const threshold =
-      typeof requirement.threshold === "number"
-        ? requirement.threshold
-        : Number.parseFloat(requirement.threshold ?? "");
-    if (!Number.isFinite(score) || !Number.isFinite(threshold)) {
-      return result(requirement, "unclear", "The score or required threshold is not numeric.");
+    const score = Number.parseFloat(String(fact.value));
+    const threshold = requirement.threshold;
+    const thresholdValue = threshold
+      ? Number.parseFloat(String(threshold.value))
+      : Number.NaN;
+    if (
+      !threshold ||
+      !Number.isFinite(score) ||
+      !Number.isFinite(thresholdValue) ||
+      threshold.operator === "within_months"
+    ) {
+      return result(
+        requirement,
+        "unclear",
+        "The score or required threshold is not numeric.",
+        factKey,
+      );
     }
-    return score >= threshold
-      ? result(requirement, "met", `${score} meets the minimum score of ${threshold}.`)
-      : result(requirement, "missing", `${score} is below the minimum score of ${threshold}.`);
+    const meetsThreshold =
+      threshold.operator === ">="
+        ? score >= thresholdValue
+        : threshold.operator === "<="
+          ? score <= thresholdValue
+          : score === thresholdValue;
+    return meetsThreshold
+      ? result(
+          requirement,
+          "met",
+          `${score} meets the requirement threshold of ${thresholdValue}.`,
+          factKey,
+        )
+      : result(
+          requirement,
+          "missing",
+          `${score} does not meet the requirement threshold of ${thresholdValue}.`,
+          factKey,
+        );
   }
 
-  if (!fact.value.trim()) {
-    return result(requirement, "unclear", `The ${fact.key} document has no readable value.`);
+  if (!String(fact.value).trim()) {
+    return result(
+      requirement,
+      "unclear",
+      `The ${fact.key} document has no readable value.`,
+      factKey,
+    );
   }
 
-  return result(requirement, "met", `${requirement.label} was verified from ${fact.source_document}.`);
+  return result(
+    requirement,
+    "met",
+    `${requirement.label} was verified from ${fact.source_document}.`,
+    factKey,
+  );
 }
 
 export function runChecks(
