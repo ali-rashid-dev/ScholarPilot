@@ -41,8 +41,10 @@ function DocumentsPanel() {
         title="Your documents"
         description="Upload, review, and confirm the facts you want to use."
       />
-      <DocumentsExtractor />
-      <CheckerDashboard />
+      <div className="panel-content">
+        <DocumentsExtractor />
+        <CheckerDashboard />
+      </div>
     </>
   );
 }
@@ -56,7 +58,9 @@ function TimelinePanel() {
         title="Timeline"
         description="A practical sequence of work before your deadline."
       />
-      <PlannerTimeline />
+      <div className="panel-content">
+        <PlannerTimeline />
+      </div>
     </>
   );
 }

@@ -213,13 +213,13 @@ export function HeroScene({ results }: { results: HeroSceneResult[] }) {
 
       if (!reduced) {
         const point = seconds * 0.035 % 1;
-        const position = planePath.getPointAt(point);
-        const tangent = planePath.getTangentAt(point);
+        const position = planePath.getPoint(point);
+        const tangent = planePath.getTangent(point);
         plane.position.copy(position);
         plane.rotation.set(0, 0, Math.atan2(tangent.y, tangent.x) * 0.22);
         plane.rotation.y = -tangent.x * 0.08;
       } else {
-        plane.position.copy(planePath.getPointAt(0.08));
+        plane.position.copy(planePath.getPoint(0.08));
       }
 
       raycaster.setFromCamera(pointer, camera);

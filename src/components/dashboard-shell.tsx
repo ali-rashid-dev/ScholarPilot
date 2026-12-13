@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -14,8 +14,6 @@ import {
   X,
 } from "lucide-react";
 import type { CheckResult } from "@/lib/schemas";
-import { EmptyState } from "@/components/empty-state";
-import { MobileTabBar, type DashboardTab } from "@/components/mobile-tab-bar";
 import { StatusBadge } from "@/components/status-badge";
 
 type HeroResult = {
@@ -75,19 +73,26 @@ export function DashboardShell({
   timeline: ReactNode;
   drafts: ReactNode;
 }) {
-  const [activeTab, setActiveTab] = useState<DashboardTab>("requirements");
   const [programName, setProgramName] = useState("Meridian Future Leaders");
   const [deadline, setDeadline] = useState<string | null>(null);
   const [results, setResults] = useState<HeroResult[]>([]);
   const [hasData, setHasData] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
-  const [tabCounts, setTabCounts] = useState<Record<DashboardTab, number>>({
-    requirements: 0,
-    documents: 0,
-    timeline: 0,
-  });
+  const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const updateHeaderHeight = () => {
+      document.documentElement.style.setProperty(
+        "--header-h",
+        `${header.getBoundingClientRect().height}px`,
+      );
+    };
+    const headerObserver = new ResizeObserver(updateHeaderHeight);
+    headerObserver.observe(header);
+    updateHeaderHeight();
+
     const handleResults = (event: Event) => {
       const customEvent = event as CustomEvent<HeroResult[]>;
       setResults(customEvent.detail ?? []);
@@ -95,16 +100,8 @@ export function DashboardShell({
     const handleDashboard = (event: Event) => {
       const customEvent = event as CustomEvent<{
         hasData: boolean;
-        requirementsCount?: number;
-        documentsCount?: number;
-        timelineCount?: number;
       }>;
       setHasData(customEvent.detail?.hasData ?? false);
-      setTabCounts((current) => ({
-        requirements: customEvent.detail?.requirementsCount ?? current.requirements,
-        documents: customEvent.detail?.documentsCount ?? current.documents,
-        timeline: customEvent.detail?.timelineCount ?? current.timeline,
-      }));
     };
     const handleDeadline = (event: Event) => {
       const customEvent = event as CustomEvent<{ deadline: string }>;
@@ -114,6 +111,8 @@ export function DashboardShell({
     window.addEventListener("scholarpilot:dashboard-state", handleDashboard);
     window.addEventListener("scholarpilot:plan-updated", handleDeadline);
     return () => {
+      headerObserver.disconnect();
+      document.documentElement.style.removeProperty("--header-h");
       window.removeEventListener("scholarpilot:hero-results", handleResults);
       window.removeEventListener("scholarpilot:dashboard-state", handleDashboard);
       window.removeEventListener("scholarpilot:plan-updated", handleDeadline);
@@ -128,25 +127,20 @@ export function DashboardShell({
     { met: 0, missing: 0, expired: 0, unclear: 0 },
   );
   const allPanelsHaveData = hasData || demoMode;
-  const visibleTabCounts = demoMode
-    ? { requirements: 9, documents: 5, timeline: 3 }
-    : tabCounts;
 
   function loadDemo() {
     setDemoMode(true);
   }
 
-  function focusProgramText() {
-    document.querySelector<HTMLTextAreaElement>('textarea[name="text"]')?.focus();
-  }
-
   return (
     <div className="scholarpilot-app">
       <Header
+        headerRef={headerRef}
         programName={programName}
         onProgramNameChange={setProgramName}
         deadline={demoMode ? "2027-03-15" : deadline}
       />
+      <SummaryBar counts={counts} />
 
       <main className="dashboard-main">
         <section className="hero-wrap" aria-label="Application overview">
@@ -174,36 +168,18 @@ export function DashboardShell({
           )}
         </section>
 
-        <SummaryBar counts={counts} />
-
-        <MobileTabBar
-          activeTab={activeTab}
-          onChange={setActiveTab}
-          counts={visibleTabCounts}
-        />
-
         {demoMode ? (
-          <DemoPanels activeTab={activeTab} />
+          <DemoPanels />
         ) : (
-          <div className="workspace-grid" data-active-tab={activeTab}>
+          <div className="workspace-grid">
             <section id="requirements" className="workspace-panel panel-requirements">
-              <div className="panel-scroll">
-                {!hasData && (
-                  <EmptyState
-                    title="Start with the scholarship page"
-                    description="Paste the official program details and ScholarPilot will organize every requirement."
-                    action="Paste a scholarship page to begin"
-                    onAction={focusProgramText}
-                  />
-                )}
-                {requirements}
-              </div>
+              <div className="panel-body">{requirements}</div>
             </section>
             <section id="documents" className="workspace-panel panel-documents">
-              <div className="panel-scroll">{documents}</div>
+              <div className="panel-body">{documents}</div>
             </section>
             <section id="timeline" className="workspace-panel panel-timeline">
-              <div className="panel-scroll">{timeline}</div>
+              <div className="panel-body">{timeline}</div>
             </section>
           </div>
         )}
@@ -227,10 +203,12 @@ function Header({
   programName,
   onProgramNameChange,
   deadline,
+  headerRef,
 }: {
   programName: string;
   onProgramNameChange: (value: string) => void;
   deadline: string | null;
+  headerRef: React.RefObject<HTMLElement | null>;
 }) {
   const daysLeft = deadline
     ? Math.max(
@@ -244,7 +222,7 @@ function Header({
     : null;
 
   return (
-    <header className="site-header">
+    <header ref={headerRef} className="site-header">
       <div className="site-header-inner">
         <Link href="/" className="wordmark" aria-label="ScholarPilot home">
           <span className="wordmark-mark">
@@ -300,11 +278,11 @@ function SummaryBar({
   );
 }
 
-function DemoPanels({ activeTab }: { activeTab: DashboardTab }) {
+function DemoPanels() {
   return (
-    <div className="workspace-grid demo-grid" data-active-tab={activeTab}>
+    <div className="workspace-grid demo-grid">
       <section id="requirements" className="workspace-panel panel-requirements">
-        <div className="panel-scroll">
+        <div className="demo-panel-content">
           <div className="panel-heading">
             <div className="panel-heading-icon"><ListChecks aria-hidden="true" /></div>
             <div><p className="eyebrow">01 / PROGRAM</p><h2>Requirements</h2><p>Meridian Future Leaders Scholarship · 9 criteria</p></div>
@@ -325,7 +303,7 @@ function DemoPanels({ activeTab }: { activeTab: DashboardTab }) {
         </div>
       </section>
       <section id="documents" className="workspace-panel panel-documents">
-        <div className="panel-scroll">
+        <div className="demo-panel-content">
           <div className="panel-heading">
             <div className="panel-heading-icon"><FileText aria-hidden="true" /></div>
             <div><p className="eyebrow">02 / YOUR MATERIALS</p><h2>Your documents</h2><p>Five documents in your working folder.</p></div>
@@ -355,7 +333,7 @@ function DemoPanels({ activeTab }: { activeTab: DashboardTab }) {
         </div>
       </section>
       <section id="timeline" className="workspace-panel panel-timeline">
-        <div className="panel-scroll">
+        <div className="demo-panel-content">
           <div className="panel-heading">
             <div className="panel-heading-icon"><CalendarDays aria-hidden="true" /></div>
             <div><p className="eyebrow">03 / NEXT STEPS</p><h2>Timeline</h2><p>Deadline: 15 March 2027 · 92 days left</p></div>

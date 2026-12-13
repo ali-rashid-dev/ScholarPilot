@@ -219,13 +219,8 @@ export function DocumentsExtractor() {
 
   return (
     <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <FileText className="size-[17px] text-slate-500" aria-hidden="true" />
-          <h2 className="text-sm font-semibold tracking-tight text-slate-900">
-            Documents
-          </h2>
-        </div>
+      <div className="flex items-center justify-between px-5">
+      
         {files.length > 0 && (
           <span className="text-xs text-slate-400">{files.length} selected</span>
         )}

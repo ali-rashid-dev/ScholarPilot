@@ -187,15 +187,6 @@ export function RequirementsExtractor() {
 
   return (
     <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-5 py-4">
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900">
-          Extract program requirements
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Add official program information. Review and edit every result before
-          using it.
-        </p>
-      </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 p-5">
         <input type="hidden" name="sourceType" value={sourceType} />

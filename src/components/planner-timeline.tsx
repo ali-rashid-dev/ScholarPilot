@@ -267,7 +267,7 @@ export function PlannerTimeline() {
 
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+      <div className="deadline-plan-header flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-slate-900">
             Deadline plan
@@ -282,7 +282,7 @@ export function PlannerTimeline() {
           type="button"
           onClick={downloadCalendar}
           disabled={!data || pending}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-[10px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="deadline-plan-download inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-2 text-[10px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-500 disabled:opacity-100"
         >
           <CalendarDays className="size-3.5" />
           Download calendar (.ics)
