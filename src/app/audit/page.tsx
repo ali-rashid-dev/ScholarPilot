@@ -1,9 +1,8 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { AuditViewer } from "@/components/audit-viewer";
 import { verifyChain, type AuditRecord } from "@/lib/audit";
-import { db } from "@/lib/db";
-import { auditChainHead, auditLog } from "@/lib/db/schema";
 
 export default function AuditPage() {
   return (
@@ -14,6 +13,11 @@ export default function AuditPage() {
 }
 
 async function AuditLog() {
+  await connection();
+  const [{ db }, { auditChainHead, auditLog }] = await Promise.all([
+    import("@/lib/db"),
+    import("@/lib/db/schema"),
+  ]);
   const [rows, heads] = await Promise.all([
     db.select().from(auditLog).orderBy(desc(auditLog.seq)),
     db.select().from(auditChainHead).where(eq(auditChainHead.id, "default")).limit(1),
