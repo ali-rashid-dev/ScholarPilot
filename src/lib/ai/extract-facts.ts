@@ -11,6 +11,14 @@ import { DATE_FACT_KEYS } from "@/lib/fact-keys";
 
 const allowedFactKeySet = new Set<string>(ALLOWED_FACT_KEYS);
 const dateFactKeys = new Set<string>(DATE_FACT_KEYS);
+const numericFactKeys = new Set([
+  "cgpa",
+  "ielts_overall",
+  "toefl_total",
+  "work_experience_years",
+  "publications_count",
+  "recommendation_letters_count",
+]);
 const identifyingLabelPattern =
   /\b(?:passport\s*(?:number|no\.?|#)|national\s*(?:id|identity)(?:\s*(?:number|no\.?|#))?|identity\s*(?:number|no\.?|#)|(?:mailing|residential|street)?\s*address)\b/i;
 const streetAddressPattern =
@@ -31,12 +39,24 @@ const extractedFactSchema = StudentFactSchema.extend({
     .describe("Confidence based on the readability and clarity of the evidence."),
 });
 
+const modelExtractedFactSchema = z.object({
+  key: z.string().describe("Normalized student fact key."),
+  value: z.string().describe("Student fact value as text."),
+  source_document: z.string().describe("Filename where the fact was found."),
+  expiry_date: z.string().nullable().describe("Expiry date, or null if not applicable."),
+  issued_date: z.string().nullable().optional().describe("Issue date when known."),
+  evidence: z.string().describe("Exact text on the document supporting this fact."),
+  confidence: z
+    .enum(["high", "medium", "low"])
+    .describe("Confidence based on the readability and clarity of the evidence."),
+});
+
 export const DocumentExtractionSchema = z.object({
   document_type: z
     .enum(DOCUMENT_TYPES)
     .describe("Type of student document."),
   facts: z
-    .array(extractedFactSchema)
+    .array(modelExtractedFactSchema)
     .describe("Facts explicitly visible in the document."),
 });
 
@@ -146,8 +166,15 @@ export function postProcessExtractedFacts(
         continue;
       }
 
+      const numericFactValue =
+        numericFactKeys.has(fact.key) && typeof fact.value === "string"
+          ? Number(fact.value)
+          : Number.NaN;
       const parsedFact = extractedFactSchema.safeParse({
         ...fact,
+        value: Number.isFinite(numericFactValue)
+          ? numericFactValue
+          : fact.value,
         source_document: sourceDocument,
       });
       if (!parsedFact.success) {
@@ -218,6 +245,34 @@ export function postProcessExtractedFacts(
   return { facts: checkedFacts, warnings };
 }
 
+export function logExtractFactsError(context: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const details: Record<string, unknown> = { message, error };
+
+  if (error instanceof Error && error.cause !== undefined) {
+    details.cause = error.cause;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "responseBody" in error
+  ) {
+    details.responseBody = error.responseBody;
+  }
+
+  console.error(context, details);
+  return message;
+}
+
+export function formatExtractFactsError(
+  genericMessage: string,
+  detail: string,
+): string {
+  return process.env.NODE_ENV === "development" && detail
+    ? `${genericMessage}\n${detail}`
+    : genericMessage;
+}
+
 function getFilename(fileName: string): string {
   const basename = fileName.split(/[\\/]/).pop()?.trim();
   return (basename || "uploaded-document").slice(0, 255);
@@ -275,7 +330,7 @@ export async function extractFacts(
     }
 
     const result = await generateObject({
-      model: google("gemini-2.5-flash"),
+      model: google("gemini-3.8-flash"),
       schema: DocumentExtractionSchema,
       system: SYSTEM_PROMPT,
       messages: [
@@ -286,7 +341,9 @@ export async function extractFacts(
               type: "text",
               text: `Read this student document. The filename is ${filename}. Extract only permitted facts.`,
             },
-            { type: "file", data: file, mediaType: mimeType },
+            mimeType === "application/pdf"
+              ? { type: "file", data: file, mediaType: mimeType }
+              : { type: "image", image: file, mediaType: mimeType },
           ],
         },
       ],
@@ -301,10 +358,17 @@ export async function extractFacts(
         source_document: filename,
       })),
     };
-  } catch {
+  } catch (error) {
+    const detail = logExtractFactsError(
+      `Could not extract facts from ${filename}.`,
+      error,
+    );
     return {
       ok: false,
-      error: `Could not read ${filename}. Try a clearer PDF or image.`,
+      error: formatExtractFactsError(
+        `Could not read ${filename}. Try a clearer PDF or image.`,
+        detail,
+      ),
     };
   }
 }

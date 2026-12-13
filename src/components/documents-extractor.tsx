@@ -276,7 +276,7 @@ export function DocumentsExtractor() {
                     {file.name}
                   </p>
                   {fileError && (
-                    <p className="mt-0.5 text-[10px] text-rose-700">
+                    <p className="mt-0.5 whitespace-pre-line text-[10px] text-rose-700">
                       {fileError}
                     </p>
                   )}
@@ -346,7 +346,7 @@ export function DocumentsExtractor() {
         {error && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+            className="whitespace-pre-line rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
           >
             {error}
           </p>

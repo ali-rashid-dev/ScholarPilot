@@ -92,6 +92,14 @@ describe("document fact post-processing", () => {
     );
   });
 
+  it("converts numeric model output strings to numbers", () => {
+    const result = postProcessExtractedFacts([
+      makeDocument("result.pdf", [makeFact({ value: "7.5" })]),
+    ]);
+
+    expect(result.facts[0]?.value).toBe(7.5);
+  });
+
   it("keeps conflicting values and adds a conflict warning", () => {
     const result = postProcessExtractedFacts([
       makeDocument(

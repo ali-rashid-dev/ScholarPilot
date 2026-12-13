@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   extractFacts,
+  formatExtractFactsError,
+  logExtractFactsError,
   postProcessExtractedFacts,
   type DocumentExtraction,
   type ExtractedDocument,
@@ -155,12 +157,19 @@ export async function extractFactsAction(
             document_type: result.document_type,
             facts: result.facts,
           };
-        } catch {
+        } catch (error) {
+          const detail = logExtractFactsError(
+            `Could not read uploaded file ${filename}.`,
+            error,
+          );
           return {
             filename,
             upload_id,
             status: "failed" as const,
-            error: `Could not read ${filename}. Try a clearer PDF or image.`,
+            error: formatExtractFactsError(
+              `Could not read ${filename}. Try a clearer PDF or image.`,
+              detail,
+            ),
           };
         }
       }),
@@ -209,9 +218,9 @@ export async function extractFactsAction(
         summary: `${documents.length} documents read; ${processed.facts.length} facts extracted`,
       });
     } catch (error) {
-      console.error(
+      logExtractFactsError(
         "Could not write document extraction audit entries.",
-        error instanceof Error ? error.name : "UnknownError",
+        error,
       );
       return {
         ok: false,
@@ -232,13 +241,16 @@ export async function extractFactsAction(
       file_statuses: fileStatuses,
     };
   } catch (error) {
-    console.error(
+    const detail = logExtractFactsError(
       "Document extraction action failed.",
-      error instanceof Error ? error.name : "UnknownError",
+      error,
     );
     return {
       ok: false,
-      error: "Documents could not be processed. Please try again.",
+      error: formatExtractFactsError(
+        "Documents could not be processed. Please try again.",
+        detail,
+      ),
     };
   }
 }
