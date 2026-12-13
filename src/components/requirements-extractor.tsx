@@ -7,6 +7,7 @@ import type {
   VerifiedRequirement,
 } from "@/lib/schemas";
 import type { ExtractRequirementsResult } from "@/lib/ai/extract-requirements";
+import { parseThresholdNumber } from "@/lib/threshold-number";
 
 type SourceType = "paste" | "url" | "pdf";
 type RequirementType = VerifiedRequirement["type"];
@@ -45,12 +46,16 @@ function getThresholdOperator(value: string): ThresholdOperator | null {
 export function RequirementsExtractor() {
   const [sourceType, setSourceType] = useState<SourceType>("paste");
   const [result, setResult] = useState<ExtractRequirementsResult | null>(null);
+  const [thresholdDrafts, setThresholdDrafts] = useState<
+    Record<number, string>
+  >({});
   const [pending, startTransition] = useTransition();
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     formData.set("sourceType", sourceType);
+    setThresholdDrafts({});
     setResult(null);
 
     startTransition(async () => {
@@ -90,6 +95,41 @@ export function RequirementsExtractor() {
         ...requirement.threshold,
         ...changes,
       },
+    });
+  }
+
+  function commitThresholdDraft(index: number) {
+    const draft = thresholdDrafts[index];
+    if (draft === undefined) return;
+    updateThreshold(index, {
+      value: parseThresholdNumber(draft) ?? draft,
+    });
+    setThresholdDrafts((current) => {
+      const next = { ...current };
+      delete next[index];
+      return next;
+    });
+  }
+
+  function deleteRequirement(index: number) {
+    setResult((current) =>
+      current?.ok
+        ? {
+            ...current,
+            requirements: current.requirements.filter(
+              (_, itemIndex) => itemIndex !== index,
+            ),
+          }
+        : current,
+    );
+    setThresholdDrafts((current) => {
+      const next: Record<number, string> = {};
+      for (const [draftIndex, value] of Object.entries(current)) {
+        const numericIndex = Number(draftIndex);
+        if (numericIndex < index) next[numericIndex] = value;
+        if (numericIndex > index) next[numericIndex - 1] = value;
+      }
+      return next;
     });
   }
 
@@ -339,15 +379,23 @@ export function RequirementsExtractor() {
                           </select>
                           <input
                             aria-label="Threshold value"
-                            value={String(requirement.threshold.value)}
-                            onChange={(event) => {
-                              const value = event.target.value;
-                              const numericValue =
-                                value.trim() !== "" &&
-                                Number.isFinite(Number(value))
-                                  ? Number(value)
-                                  : value;
-                              updateThreshold(index, { value: numericValue });
+                            inputMode="decimal"
+                            value={
+                              thresholdDrafts[index] ??
+                              String(requirement.threshold.value)
+                            }
+                            onChange={(event) =>
+                              setThresholdDrafts((current) => ({
+                                ...current,
+                                [index]: event.target.value,
+                              }))
+                            }
+                            onBlur={() => commitThresholdDraft(index)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                commitThresholdDraft(index);
+                              }
                             }}
                             className="w-36 rounded border border-slate-200 px-2 py-1"
                           />
@@ -364,9 +412,14 @@ export function RequirementsExtractor() {
                           />
                           <button
                             type="button"
-                            onClick={() =>
-                              updateRequirement(index, { threshold: null })
-                            }
+                            onClick={() => {
+                              updateRequirement(index, { threshold: null });
+                              setThresholdDrafts((current) => {
+                                const next = { ...current };
+                                delete next[index];
+                                return next;
+                              });
+                            }}
                             className="block text-[10px] text-slate-500 underline"
                           >
                             Clear threshold
@@ -422,18 +475,7 @@ export function RequirementsExtractor() {
                       <button
                         type="button"
                         aria-label={`Delete ${requirement.label}`}
-                        onClick={() =>
-                          setResult((current) =>
-                            current?.ok
-                              ? {
-                                  ...current,
-                                  requirements: current.requirements.filter(
-                                    (_, itemIndex) => itemIndex !== index,
-                                  ),
-                                }
-                              : current,
-                          )
-                        }
+                        onClick={() => deleteRequirement(index)}
                         className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
                       >
                         <Trash2 className="size-4" />

@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
+import { Agent, fetch } from "undici";
 import {
   RequirementsExtractionSchema,
   type RequirementsExtraction,
@@ -49,6 +50,32 @@ function normalizeQuote(value: string): string {
     .trim();
 }
 
+function includesQuoteAtWordBoundaries(
+  normalizedSource: string,
+  normalizedQuote: string,
+): boolean {
+  if (!normalizedQuote) return false;
+
+  let start = normalizedSource.indexOf(normalizedQuote);
+  while (start !== -1) {
+    const end = start + normalizedQuote.length;
+    const startsWithWordCharacter = /\w/.test(normalizedQuote.charAt(0));
+    const endsWithWordCharacter = /\w/.test(normalizedQuote.charAt(normalizedQuote.length - 1));
+    const startsAtBoundary =
+      !startsWithWordCharacter ||
+      start === 0 ||
+      !/\w/.test(normalizedSource.charAt(start - 1));
+    const endsAtBoundary =
+      !endsWithWordCharacter ||
+      end === normalizedSource.length ||
+      !/\w/.test(normalizedSource.charAt(end));
+
+    if (startsAtBoundary && endsAtBoundary) return true;
+    start = normalizedSource.indexOf(normalizedQuote, start + 1);
+  }
+  return false;
+}
+
 export function verifyRequirementQuotes(
   extraction: RequirementsExtraction,
   sourceText: string | null,
@@ -59,7 +86,10 @@ export function verifyRequirementQuotes(
     ...requirement,
     verified:
       sourceText !== null &&
-      normalizedSource.includes(normalizeQuote(requirement.source_quote)),
+      includesQuoteAtWordBoundaries(
+        normalizedSource,
+        normalizeQuote(requirement.source_quote),
+      ),
   }));
   const warnings: string[] = [];
 
@@ -128,7 +158,12 @@ function isPublicIpv6(address: string): boolean {
   );
 }
 
-async function validatePublicUrl(value: string): Promise<URL> {
+interface ValidatedPublicUrl {
+  url: URL;
+  addresses: { address: string; family: number }[];
+}
+
+async function validatePublicUrl(value: string): Promise<ValidatedPublicUrl> {
   let url: URL;
   try {
     url = new URL(value);
@@ -175,12 +210,15 @@ async function validatePublicUrl(value: string): Promise<URL> {
   }
 
   url.hash = "";
-  return url;
+  return { url, addresses };
 }
 
-async function readLimitedResponse(response: Response): Promise<string> {
+async function readLimitedResponse(
+  response: Awaited<ReturnType<typeof fetch>>,
+): Promise<string> {
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > MAX_FETCH_BYTES) {
+    await response.body?.cancel();
     throw new SourceError("The page is too large to fetch. Paste its text instead.");
   }
 
@@ -259,63 +297,114 @@ function htmlToPlainText(html: string): string {
   );
 }
 
+function createPinnedDispatcher(
+  addresses: ValidatedPublicUrl["addresses"],
+): Agent {
+  return new Agent({
+    connect: {
+      lookup: (_hostname, options, callback) => {
+        if (options.all) {
+          callback(null, addresses);
+        } else {
+          const address = addresses[0];
+          if (!address) {
+            callback(new Error("No validated public address is available."), "");
+            return;
+          }
+          callback(null, address.address, address.family);
+        }
+      },
+    },
+  });
+}
+
 async function fetchPageText(value: string): Promise<{
   text: string;
   truncated: boolean;
 }> {
-  let url = await validatePublicUrl(value);
-  let response: Response | undefined;
+  let validatedUrl = await validatePublicUrl(value);
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
-    response = await fetch(url, {
-      headers: {
-        accept: "text/html, application/xhtml+xml, text/plain;q=0.9",
-        "user-agent": "ScholarPilot/1.0",
-      },
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
-    });
+    const dispatcher = createPinnedDispatcher(validatedUrl.addresses);
+    let responseStatus = 0;
+    let redirectLocation: string | null = null;
+    let contentType = "";
+    let responseText = "";
+    try {
+      const response = await fetch(validatedUrl.url, {
+        dispatcher,
+        headers: {
+          accept: "text/html, application/xhtml+xml, text/plain;q=0.9",
+          "user-agent": "ScholarPilot/1.0",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      responseStatus = response.status;
 
-    if (response.status < 300 || response.status >= 400) {
-      break;
+      if (responseStatus >= 300 && responseStatus < 400) {
+        redirectLocation = response.headers.get("location");
+        await response.body?.cancel();
+      } else {
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw new SourceError(
+            "The page could not be fetched. Please paste the program text instead.",
+          );
+        }
+
+        contentType = (
+          response.headers.get("content-type")?.split(";", 1)[0] ?? ""
+        )
+          .trim()
+          .toLowerCase();
+        if (
+          contentType &&
+          contentType !== "text/html" &&
+          contentType !== "application/xhtml+xml" &&
+          contentType !== "text/plain"
+        ) {
+          await response.body?.cancel();
+          throw new SourceError(
+            "The URL did not return a readable web page. Please paste the program text instead.",
+          );
+        }
+
+        responseText = await readLimitedResponse(response);
+      }
+    } finally {
+      await dispatcher.close();
     }
 
-    const location = response.headers.get("location");
-    if (!location || redirectCount === MAX_REDIRECTS) {
-      throw new SourceError("The page redirected too many times. Paste its text instead.");
+    if (responseStatus >= 300 && responseStatus < 400) {
+      if (!redirectLocation || redirectCount === MAX_REDIRECTS) {
+        throw new SourceError(
+          "The page redirected too many times. Paste its text instead.",
+        );
+      }
+      validatedUrl = await validatePublicUrl(
+        new URL(redirectLocation, validatedUrl.url).toString(),
+      );
+      continue;
     }
-    url = await validatePublicUrl(new URL(location, url).toString());
+
+    const pageText =
+      contentType === "text/html" || contentType === "application/xhtml+xml"
+        ? htmlToPlainText(responseText)
+        : responseText;
+    if (pageText.length < MIN_PAGE_TEXT_CHARS) {
+      throw new SourceError(
+        "The page returned almost no readable text. Please paste the program text instead.",
+      );
+    }
+
+    return {
+      text: pageText.slice(0, MAX_SOURCE_CHARS),
+      truncated: pageText.length > MAX_SOURCE_CHARS,
+    };
   }
 
-  if (!response?.ok) {
-    throw new SourceError(
-      "The page could not be fetched. Please paste the program text instead.",
-    );
-  }
-
-  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-  if (
-    contentType &&
-    !contentType.includes("text/html") &&
-    !contentType.includes("application/xhtml+xml") &&
-    !contentType.includes("text/plain")
-  ) {
-    throw new SourceError(
-      "The URL did not return a readable web page. Please paste the program text instead.",
-    );
-  }
-
-  const pageText = htmlToPlainText(await readLimitedResponse(response));
-  if (pageText.length < MIN_PAGE_TEXT_CHARS) {
-    throw new SourceError(
-      "The page returned almost no readable text. Please paste the program text instead.",
-    );
-  }
-
-  return {
-    text: pageText.slice(0, MAX_SOURCE_CHARS),
-    truncated: pageText.length > MAX_SOURCE_CHARS,
-  };
+  throw new SourceError("The page redirected too many times. Paste its text instead.");
 }
 
 function getErrorMessage(error: unknown): string {

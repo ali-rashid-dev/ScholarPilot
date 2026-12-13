@@ -88,6 +88,36 @@ describe("deterministic requirement checker", () => {
     expect(result.status).toBe("met");
   });
 
+  it("normalizes decimal-comma score thresholds", () => {
+    const result = checkRequirement(
+      makeRequirement({
+        id: "ielts",
+        label: "IELTS score",
+        type: "score",
+        threshold: { operator: ">=", value: "6,5", unit: null },
+      }),
+      [makeFact({ key: "IELTS", value: "6.5" })],
+      { asOf },
+    );
+
+    expect(result.status).toBe("met");
+  });
+
+  it("does not partially parse invalid threshold text", () => {
+    const result = checkRequirement(
+      makeRequirement({
+        id: "ielts",
+        label: "IELTS score",
+        type: "score",
+        threshold: { operator: ">=", value: "6.5 minimum", unit: null },
+      }),
+      [makeFact({ key: "IELTS", value: "7.0" })],
+      { asOf },
+    );
+
+    expect(result.status).toBe("unclear");
+  });
+
   it("reports missing required facts and checks lists deterministically", () => {
     const requirement = makeRequirement();
 

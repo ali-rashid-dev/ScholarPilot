@@ -8,6 +8,7 @@ import {
   startOfDay,
 } from "date-fns";
 import type { CheckResult, Requirement, StudentFact } from "@/lib/schemas";
+import { parseThresholdNumber } from "@/lib/threshold-number";
 
 interface CheckOptions {
   asOf?: Date;
@@ -124,12 +125,12 @@ export function checkRequirement(
     const score = Number.parseFloat(String(fact.value));
     const threshold = requirement.threshold;
     const thresholdValue = threshold
-      ? Number.parseFloat(String(threshold.value))
-      : Number.NaN;
+      ? parseThresholdNumber(threshold.value)
+      : null;
     if (
       !threshold ||
       !Number.isFinite(score) ||
-      !Number.isFinite(thresholdValue) ||
+      thresholdValue === null ||
       threshold.operator === "within_months"
     ) {
       return result(

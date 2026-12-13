@@ -60,4 +60,8 @@ describe("requirement quote verification", () => {
       ),
     ).toBe(false);
   });
+
+  it("does not match a quote inside a larger word", () => {
+    expect(verifyQuote("ship", "Scholarships are available.")).toBe(false);
+  });
 });

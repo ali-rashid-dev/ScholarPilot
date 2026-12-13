@@ -40,16 +40,23 @@ export async function extractRequirementsAction(
       return result;
     }
 
-    const { db } = await import("@/lib/db");
-    const { auditLog } = await import("@/lib/db/schema");
-    await db.insert(auditLog).values({
-      action: "requirements_extracted",
-      entityType: "requirement_extraction",
-      metadata: {
+    try {
+      const { db } = await import("@/lib/db");
+      const { auditLog } = await import("@/lib/db/schema");
+      await db.insert(auditLog).values({
+        action: "requirements_extracted",
+        entityType: "requirement_extraction",
+        metadata: {
+          sourceType,
+          requirementCount: result.requirements.length,
+        },
+      });
+    } catch (error) {
+      console.error("Requirements extraction audit write failed.", {
         sourceType,
-        requirementCount: result.requirements.length,
-      },
-    });
+        error,
+      });
+    }
 
     return result;
   } catch (error) {
