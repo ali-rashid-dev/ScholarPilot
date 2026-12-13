@@ -8,6 +8,7 @@ import {
   startOfDay,
 } from "date-fns";
 import { BUFFER_DAYS, FINAL_REVIEW_DAYS, LEAD_TIMES } from "@/lib/lead-times";
+import { DOCUMENT_TYPES } from "@/lib/schemas";
 import type {
   CheckResult,
   Plan,
@@ -17,6 +18,7 @@ import type {
 
 type RequirementTask = Task & { requirement_id: string };
 type LeadOverrides = Readonly<Record<string, number>>;
+const documentTypeSet = new Set<string>(DOCUMENT_TYPES);
 
 function parseDate(value: string): Date {
   const parsed = parseISO(value);
@@ -37,8 +39,27 @@ function normalized(value: string): string {
 function getLeadTime(requirement: Requirement, status: CheckResult["status"]): number {
   if (status === "unclear") return LEAD_TIMES.default_unclear;
 
+  const documentLeadTimes: Partial<Record<(typeof DOCUMENT_TYPES)[number], number>> = {
+    recommendation_letter: LEAD_TIMES.recommendation_letter,
+    ielts: LEAD_TIMES.ielts,
+    toefl: LEAD_TIMES.toefl,
+    passport: LEAD_TIMES.passport_expiry,
+    transcript: LEAD_TIMES.transcript,
+    degree_certificate: LEAD_TIMES.degree_certificate,
+    attestation: LEAD_TIMES.attestation,
+    cv: LEAD_TIMES.cv,
+    sop: LEAD_TIMES.sop,
+    essay: LEAD_TIMES.essay,
+  };
+  if (requirement.document_type) {
+    return documentLeadTimes[requirement.document_type] ??
+      (requirement.type === "document"
+        ? LEAD_TIMES.default_missing_document
+        : LEAD_TIMES.default_unclear);
+  }
+
   const searchable = normalized(
-    `${requirement.id} ${requirement.label} ${requirement.document_type ?? ""} ${requirement.fact_key ?? ""} ${requirement.source_quote}`,
+    `${requirement.id} ${requirement.label} ${requirement.fact_key ?? ""} ${requirement.source_quote}`,
   );
   if (
     requirement.fact_key === "recommendation_letters_count" ||
@@ -196,26 +217,32 @@ export function buildPlan(
     }];
   });
 
-  const taskByRequirement = new Map(
-    tasks.map((task) => [task.requirement_id, task]),
-  );
-
   for (const task of tasks) {
     const requirement = requirements.find((item) => item.id === task.requirement_id);
     if (!requirement) continue;
-    const searchable = normalized(
-      `${requirement.label} ${requirement.document_type ?? ""} ${requirement.source_quote} ${requirement.id}`,
+    const requirementIdentity = normalized(
+      `${requirement.label} ${requirement.document_type ?? ""} ${requirement.id}`,
     );
-    if (!searchable.includes("attestation") && !searchable.includes("notary")) {
+    const hasRecognizedDocumentType =
+      requirement.document_type !== null &&
+      documentTypeSet.has(requirement.document_type);
+    const isAttestation = hasRecognizedDocumentType
+      ? requirement.document_type === "attestation"
+      : requirementIdentity.includes("attestation") ||
+        requirementIdentity.includes("notary");
+    if (!isAttestation) {
       continue;
     }
+    const underlyingDocumentText = normalized(requirement.source_quote);
     const documentTypes = new Set(
       ["transcript", "degree certificate"].filter((documentName) =>
-        searchable.includes(documentName),
+        underlyingDocumentText.includes(documentName),
       ),
     );
     for (const documentRequirement of requirements) {
-      const documentTask = taskByRequirement.get(documentRequirement.id);
+      const documentTask = tasks.find(
+        (candidate) => candidate.requirement_id === documentRequirement.id,
+      );
       if (
         !documentTask ||
         documentRequirement.id === requirement.id ||
@@ -235,29 +262,49 @@ export function buildPlan(
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const scheduledDueBy = new Map<string, Date>();
   const scheduling = new Set<string>();
+  const dependencyImpossible = new Set<string>();
 
-  function scheduleTask(taskId: string, requestedDueBy: Date): void {
+  function scheduleTask(
+    taskId: string,
+    requestedDueBy: Date,
+    dependentPriority: Task["priority"],
+  ): boolean {
     const task = taskById.get(taskId);
-    if (!task) return;
+    if (!task) return false;
     if (scheduling.has(taskId)) {
       throw new Error("The task dependency graph contains a cycle.");
     }
     const currentDueBy = scheduledDueBy.get(taskId);
-    if (currentDueBy && !isBefore(requestedDueBy, currentDueBy)) return;
+    if (task.priority === "mandatory" && dependentPriority === "optional") {
+      return currentDueBy !== undefined && !isBefore(requestedDueBy, currentDueBy);
+    }
+    if (currentDueBy && !isBefore(requestedDueBy, currentDueBy)) return true;
     scheduledDueBy.set(taskId, requestedDueBy);
     task.due_by = format(requestedDueBy, "yyyy-MM-dd");
     const startBy = addDays(requestedDueBy, -task.lead_days);
     task.start_by = format(startBy, "yyyy-MM-dd");
 
     scheduling.add(taskId);
+    let dependenciesFit = true;
     for (const dependencyId of task.depends_on) {
-      scheduleTask(dependencyId, addDays(startBy, -1));
+      if (
+        !scheduleTask(
+          dependencyId,
+          addDays(startBy, -1),
+          task.priority,
+        )
+      ) {
+        dependenciesFit = false;
+      }
     }
     scheduling.delete(taskId);
+    if (dependenciesFit) dependencyImpossible.delete(taskId);
+    else dependencyImpossible.add(taskId);
+    return dependenciesFit;
   }
 
-  for (const task of tasks) {
-    scheduleTask(task.id, parseDate(dueByDeadline));
+  for (const task of tasks.filter((candidate) => candidate.priority === "mandatory")) {
+    scheduleTask(task.id, parseDate(dueByDeadline), "mandatory");
   }
 
   const mandatoryTaskIds = tasks
@@ -273,10 +320,7 @@ export function buildPlan(
     throw new RangeError("Invalid lead time for the final review task.");
   }
   const finalDueBy = addDays(deadlineDate, -FINAL_REVIEW_DAYS);
-  const finalStartBy = addDays(
-    finalDueBy,
-    -Math.max(0, finalLeadDays - FINAL_REVIEW_DAYS),
-  );
+  const finalStartBy = addDays(finalDueBy, -finalLeadDays);
   const finalTask: Task = {
     id: finalTaskId,
     requirement_id: null,
@@ -291,45 +335,47 @@ export function buildPlan(
     action_hint: "Review the full application and submit it yourself; ScholarPilot never submits for you.",
   };
   for (const dependencyId of finalTask.depends_on) {
-    scheduleTask(dependencyId, addDays(finalStartBy, -1));
+    scheduleTask(dependencyId, addDays(finalStartBy, -1), "mandatory");
+  }
+  for (const task of tasks.filter((candidate) => candidate.priority === "optional")) {
+    scheduleTask(task.id, parseDate(dueByDeadline), "optional");
   }
 
   const chainById = new Map(tasks.map((task) => [task.id, task]));
-  const impossibleIds = new Set(
-    tasks
-      .filter((task) => statusForStart(task.start_by, format(todayDate, "yyyy-MM-dd")) === "impossible")
-      .map((task) => task.id),
-  );
-  const queue = [...impossibleIds];
-  while (queue.length) {
-    const currentId = queue.shift();
-    if (!currentId) continue;
-    const current = chainById.get(currentId);
-    if (!current) continue;
-    for (const related of tasks) {
-      if (
-        (current.depends_on.includes(related.id) ||
-          related.depends_on.includes(current.id)) &&
-        !impossibleIds.has(related.id)
-      ) {
-        impossibleIds.add(related.id);
-        queue.push(related.id);
-      }
+  const impossibleCache = new Map<string, boolean>();
+  function isTaskImpossible(taskId: string, visiting = new Set<string>()): boolean {
+    const cached = impossibleCache.get(taskId);
+    if (cached !== undefined) return cached;
+    const task = chainById.get(taskId);
+    if (!task) return true;
+    if (visiting.has(taskId)) throw new Error("The task dependency graph contains a cycle.");
+    if (
+      dependencyImpossible.has(taskId) ||
+      statusForStart(task.start_by, format(todayDate, "yyyy-MM-dd")) === "impossible"
+    ) {
+      impossibleCache.set(taskId, true);
+      return true;
     }
+    visiting.add(taskId);
+    const impossibleDependency = task.depends_on.some((dependencyId) =>
+      isTaskImpossible(dependencyId, visiting),
+    );
+    visiting.delete(taskId);
+    impossibleCache.set(taskId, impossibleDependency);
+    return impossibleDependency;
   }
 
   for (const task of tasks) {
-    task.status = impossibleIds.has(task.id)
-      ? "impossible"
-      : statusForStart(task.start_by, format(todayDate, "yyyy-MM-dd"));
+    const impossible = isTaskImpossible(task.id);
+    task.status = impossible ? "impossible" : statusForStart(task.start_by, format(todayDate, "yyyy-MM-dd"));
     task.reason = buildReason(
       task,
-      impossibleIds.has(task.id) &&
+      impossible &&
         statusForStart(task.start_by, format(todayDate, "yyyy-MM-dd")) !== "impossible",
     );
   }
   const mandatoryPrerequisiteImpossible = finalTask.depends_on.some((taskId) =>
-    impossibleIds.has(taskId),
+    tasks.find((task) => task.id === taskId)?.status === "impossible",
   );
   finalTask.status = mandatoryPrerequisiteImpossible
     ? "impossible"
@@ -365,11 +411,16 @@ export interface PlanSummary {
   headline: string;
 }
 
-export function summarizePlan(plan: Plan): PlanSummary {
-  const impossible = plan.tasks.filter((task) => task.status === "impossible").length;
-  const tight = plan.tasks.filter((task) => task.status === "tight").length;
-  const onTrack = plan.tasks.filter((task) => task.status === "on_track").length;
-  const mandatoryImpossible = plan.tasks.filter(
+export function summarizePlan(
+  plan: Plan,
+  completedTaskIds: readonly string[] = [],
+): PlanSummary {
+  const completed = new Set(completedTaskIds);
+  const remainingTasks = plan.tasks.filter((task) => !completed.has(task.id));
+  const impossible = remainingTasks.filter((task) => task.status === "impossible").length;
+  const tight = remainingTasks.filter((task) => task.status === "tight").length;
+  const onTrack = remainingTasks.filter((task) => task.status === "on_track").length;
+  const mandatoryImpossible = remainingTasks.filter(
     (task) => task.priority === "mandatory" && task.status === "impossible",
   ).length;
   const optionalImpossible = impossible - mandatoryImpossible;
@@ -384,7 +435,7 @@ export function summarizePlan(plan: Plan): PlanSummary {
   }
 
   return {
-    total: plan.tasks.length,
+    total: remainingTasks.length,
     impossible,
     tight,
     on_track: onTrack,

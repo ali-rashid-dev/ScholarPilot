@@ -25,6 +25,7 @@ export const requirements = pgTable("requirements", {
 
 export const facts = pgTable("facts", {
   id: uuid("id").primaryKey().defaultRandom(),
+  uploadId: uuid("upload_id"),
   key: text("key").notNull(),
   value: text("value").notNull(),
   sourceDocument: text("source_document").notNull(),
@@ -42,11 +43,12 @@ export const documents = pgTable(
   "documents",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    uploadId: uuid("upload_id"),
     filename: text("filename").notNull(),
     documentType: text("document_type").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("documents_filename_unique").on(table.filename)],
+  (table) => [uniqueIndex("documents_upload_id_unique").on(table.uploadId)],
 );
 
 export const checkResults = pgTable("check_results", {
@@ -64,6 +66,7 @@ export const checkResults = pgTable("check_results", {
 export const applicationSettings = pgTable("application_settings", {
   id: text("id").primaryKey().default("default"),
   deadline: date("deadline"),
+  planRevision: text("plan_revision").notNull().default("initial"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

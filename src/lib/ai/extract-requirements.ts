@@ -5,6 +5,7 @@ import { generateObject } from "ai";
 import { Agent, fetch } from "undici";
 import {
   ALLOWED_FACT_KEYS,
+  DOCUMENT_TYPES,
   RequirementsExtractionSchema,
   type RequirementsExtraction,
   type VerifiedRequirementsExtraction,
@@ -19,7 +20,8 @@ const SYSTEM_PROMPT = `You extract scholarship requirements from official progra
 6. Put the main application deadline in the deadline field as YYYY-MM-DD. If there is no clear deadline, use an empty string. Do not guess.
 7. If a threshold is stated, fill it in. If not, set threshold to null.
 8. ids are short kebab-case slugs, unique within the list.
-9. Set fact_key to one of these allowed fact keys if the requirement checks a value: ${ALLOWED_FACT_KEYS.join(", ")}. Set document_type if it asks for an uploaded document. Otherwise use null.`;
+9. Set fact_key to one of these allowed fact keys if the requirement checks a value: ${ALLOWED_FACT_KEYS.join(", ")}.
+10. Set document_type only to one of these exact document types when it asks for an uploaded document: ${DOCUMENT_TYPES.join(", ")}. Use null otherwise.`;
 
 const MAX_SOURCE_CHARS = 30_000;
 const MAX_FETCH_BYTES = 2_000_000;

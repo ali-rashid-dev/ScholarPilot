@@ -15,7 +15,7 @@ function verifyQuote(sourceQuote: string, sourceText: string) {
         type: "document",
         mandatory: true,
         fact_key: null,
-        document_type: "personal_statement",
+        document_type: "sop",
         threshold: null,
         source_quote: sourceQuote,
       },

@@ -6,6 +6,7 @@ import { extractRequirementsAction } from "@/app/actions/extractRequirements";
 import { confirmRequirementsAction } from "@/app/actions/runCheck";
 import {
   ALLOWED_FACT_KEYS,
+  DOCUMENT_TYPES,
   type VerifiedRequirement,
 } from "@/lib/schemas";
 import type { ExtractRequirementsResult } from "@/lib/ai/extract-requirements";
@@ -370,22 +371,17 @@ export function RequirementsExtractor() {
                         value={requirement.document_type ?? ""}
                         onChange={(event) =>
                           updateRequirement(index, {
-                            document_type: event.target.value || null,
+                            document_type:
+                              DOCUMENT_TYPES.find(
+                                (documentType) =>
+                                  documentType === event.target.value,
+                              ) ?? null,
                           })
                         }
                         className="w-48 rounded border border-slate-200 bg-white px-2 py-1 text-[10px]"
                       >
                         <option value="">No document type</option>
-                        {[
-                          "transcript",
-                          "cv",
-                          "ielts",
-                          "toefl",
-                          "passport",
-                          "degree_certificate",
-                          "recommendation_letter",
-                          "other",
-                        ].map((documentType) => (
+                        {DOCUMENT_TYPES.map((documentType) => (
                           <option key={documentType} value={documentType}>
                             {documentType}
                           </option>

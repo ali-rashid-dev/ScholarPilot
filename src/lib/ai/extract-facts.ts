@@ -3,6 +3,7 @@ import { generateObject } from "ai";
 import { z } from "zod";
 import {
   ALLOWED_FACT_KEYS,
+  DOCUMENT_TYPES,
   ISO_DATE_REGEX,
   StudentFactSchema,
 } from "@/lib/schemas";
@@ -14,17 +15,6 @@ const identifyingLabelPattern =
   /\b(?:passport\s*(?:number|no\.?|#)|national\s*(?:id|identity)(?:\s*(?:number|no\.?|#))?|identity\s*(?:number|no\.?|#)|(?:mailing|residential|street)?\s*address)\b/i;
 const streetAddressPattern =
   /\b\d{1,6}\s+(?:[a-z0-9.'-]+\s+){0,4}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|apartment|apt|suite|unit)\b/i;
-const documentTypes = [
-  "transcript",
-  "cv",
-  "ielts",
-  "toefl",
-  "passport",
-  "degree_certificate",
-  "recommendation_letter",
-  "other",
-] as const;
-
 const extractedFactSchema = StudentFactSchema.extend({
   expiry_date: z
     .string()
@@ -43,7 +33,7 @@ const extractedFactSchema = StudentFactSchema.extend({
 
 export const DocumentExtractionSchema = z.object({
   document_type: z
-    .enum(documentTypes)
+    .enum(DOCUMENT_TYPES)
     .describe("Type of student document."),
   facts: z
     .array(extractedFactSchema)
@@ -54,13 +44,16 @@ export type ExtractedFact = z.infer<typeof extractedFactSchema>;
 export type DocumentExtraction = z.infer<typeof DocumentExtractionSchema>;
 
 export interface ExtractedDocument {
+  upload_id: string;
   filename: string;
   document_type: DocumentExtraction["document_type"];
   facts: ExtractedFact[];
 }
 
+export type UploadedExtractedFact = ExtractedFact & { upload_id: string };
+
 export interface ProcessedFacts {
-  facts: ExtractedFact[];
+  facts: UploadedExtractedFact[];
   warnings: string[];
 }
 
@@ -119,7 +112,7 @@ export function postProcessExtractedFacts(
   documents: ExtractedDocument[],
 ): ProcessedFacts {
   const warnings: string[] = [];
-  const facts: ExtractedFact[] = [];
+  const facts: UploadedExtractedFact[] = [];
   const dateWarnings = new Set<string>();
 
   for (const document of documents) {
@@ -161,7 +154,7 @@ export function postProcessExtractedFacts(
         continue;
       }
 
-      facts.push(parsedFact.data);
+      facts.push({ ...parsedFact.data, upload_id: document.upload_id });
     }
   }
 
@@ -208,9 +201,9 @@ export function postProcessExtractedFacts(
     const valuesByDocument =
       valuesByKey.get(fact.key) ?? new Map<string, Set<string>>();
     const values =
-      valuesByDocument.get(fact.source_document) ?? new Set<string>();
+      valuesByDocument.get(fact.upload_id) ?? new Set<string>();
     values.add(normalizeValue(fact.value));
-    valuesByDocument.set(fact.source_document, values);
+    valuesByDocument.set(fact.upload_id, values);
     valuesByKey.set(fact.key, valuesByDocument);
   }
   for (const [key, valuesByDocument] of valuesByKey) {

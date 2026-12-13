@@ -23,8 +23,14 @@ function makeFact(
 function makeDocument(
   filename: string,
   facts: ExtractedFact[],
+  uploadId = "00000000-0000-4000-8000-000000000001",
 ): ExtractedDocument {
-  return { filename, document_type: "ielts", facts };
+  return {
+    upload_id: uploadId,
+    filename,
+    document_type: "ielts",
+    facts,
+  };
 }
 
 describe("document fact post-processing", () => {
@@ -88,15 +94,39 @@ describe("document fact post-processing", () => {
 
   it("keeps conflicting values and adds a conflict warning", () => {
     const result = postProcessExtractedFacts([
-      makeDocument("result-one.pdf", [makeFact({ value: 7 })]),
+      makeDocument(
+        "result-one.pdf",
+        [makeFact({ value: 7 })],
+        "00000000-0000-4000-8000-000000000001",
+      ),
       makeDocument("result-two.pdf", [
         makeFact({ value: 8, source_document: "result-two.pdf" }),
-      ]),
+      ], "00000000-0000-4000-8000-000000000002"),
     ]);
 
     expect(result.facts).toHaveLength(2);
     expect(result.warnings).toContain(
       "Conflicting values were found for ielts_overall across documents.",
     );
+  });
+
+  it("preserves upload identity when filenames are the same", () => {
+    const result = postProcessExtractedFacts([
+      makeDocument(
+        "result.pdf",
+        [makeFact({ value: 7 })],
+        "00000000-0000-4000-8000-000000000001",
+      ),
+      makeDocument(
+        "result.pdf",
+        [makeFact({ value: 8 })],
+        "00000000-0000-4000-8000-000000000002",
+      ),
+    ]);
+
+    expect(result.facts.map((fact) => fact.upload_id)).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ]);
   });
 });

@@ -9,6 +9,7 @@ import {
   updatePlanTaskLeadTimeAction,
 } from "@/app/actions/buildPlan";
 import { exportIcs } from "@/lib/ics";
+import { summarizePlan } from "@/lib/planner";
 import type { Plan, Task } from "@/lib/schemas";
 import type { PlanSummary } from "@/lib/planner";
 
@@ -54,10 +55,10 @@ export function PlannerTimeline() {
 
   useEffect(() => {
     const initialLoad = window.setTimeout(refresh, 0);
-    window.addEventListener("scholarpilot:data-updated", refresh);
+    window.addEventListener("scholarpilot:checks-updated", refresh);
     return () => {
       window.clearTimeout(initialLoad);
-      window.removeEventListener("scholarpilot:data-updated", refresh);
+      window.removeEventListener("scholarpilot:checks-updated", refresh);
     };
   }, [refresh]);
 
@@ -89,16 +90,17 @@ export function PlannerTimeline() {
   }
 
   function toggleDone(taskId: string, completed: boolean) {
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            completedTaskIds: completed
-              ? [...current.completedTaskIds, taskId]
-              : current.completedTaskIds.filter((id) => id !== taskId),
-          }
-        : current,
-    );
+    setData((current) => {
+      if (!current) return current;
+      const completedTaskIds = completed
+        ? [...new Set([...current.completedTaskIds, taskId])]
+        : current.completedTaskIds.filter((id) => id !== taskId);
+      return {
+        ...current,
+        completedTaskIds,
+        summary: summarizePlan(current.plan, completedTaskIds),
+      };
+    });
     startTransition(async () => {
       const response = await setPlanTaskDoneAction(taskId, completed);
       if (!response.ok) {
@@ -121,8 +123,13 @@ export function PlannerTimeline() {
   }
 
   const tasks = data?.plan.tasks ?? [];
-  const impossibleTasks = tasks.filter((task) => task.status === "impossible");
-  const timelineTasks = tasks.filter((task) => task.status !== "impossible");
+  const completedIds = new Set(data?.completedTaskIds ?? []);
+  const impossibleTasks = tasks.filter(
+    (task) => task.status === "impossible" && !completedIds.has(task.id),
+  );
+  const timelineTasks = tasks.filter(
+    (task) => task.status !== "impossible" || completedIds.has(task.id),
+  );
 
   function renderTaskCard(task: Task) {
     const isDone = data?.completedTaskIds.includes(task.id) ?? false;
@@ -135,7 +142,9 @@ export function PlannerTimeline() {
       <article key={task.id} className="relative flex gap-3 pb-5 last:pb-0">
         <span
           className={`relative mt-1 size-[11px] shrink-0 rounded-full border-2 ${
-            task.status === "impossible"
+            isDone
+              ? "border-emerald-500 bg-emerald-500"
+              : task.status === "impossible"
               ? "border-rose-500 bg-rose-500"
               : task.status === "tight"
                 ? "border-amber-500 bg-amber-500"
@@ -158,17 +167,23 @@ export function PlannerTimeline() {
               </span>
             </label>
             <span
-              className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusStyles[task.status]}`}
+              className={`rounded-full px-2 py-1 text-[10px] font-semibold ${
+                isDone ? "bg-emerald-50 text-emerald-700" : statusStyles[task.status]
+              }`}
             >
-              {task.status.replace("_", " ")}
+              {isDone ? "done" : task.status.replace("_", " ")}
             </span>
           </div>
           <p className="mt-1 text-[10px] font-medium text-indigo-700">
             Start by {formatPlanDate(task.start_by)} · complete by{" "}
             {formatPlanDate(task.due_by)}
           </p>
-          <p className="mt-1 text-[10px] text-slate-600">{task.reason}</p>
-          <p className="mt-1 text-[10px] text-slate-500">{task.action_hint}</p>
+          <p className="mt-1 text-[10px] text-slate-600">
+            {isDone ? "Marked complete." : task.reason}
+          </p>
+          {!isDone && (
+            <p className="mt-1 text-[10px] text-slate-500">{task.action_hint}</p>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
             <label htmlFor={`lead-${task.id}`}>Lead time estimate:</label>
             <input

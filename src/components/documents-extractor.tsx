@@ -21,13 +21,17 @@ import {
   extractFactsAction,
 } from "@/app/actions/extractFacts";
 import { ALLOWED_FACT_KEYS } from "@/lib/fact-keys";
-import type { ExtractedFact } from "@/lib/ai/extract-facts";
+import type { UploadedExtractedFact } from "@/lib/ai/extract-facts";
 
-type Confidence = ExtractedFact["confidence"];
+type EditableFact = Omit<UploadedExtractedFact, "upload_id"> & {
+  upload_id: string | null;
+};
+type Confidence = EditableFact["confidence"];
 
 interface SelectedFile {
   file: File;
   status: "waiting" | "reading" | "done" | "failed";
+  upload_id?: string;
   error?: string;
 }
 
@@ -45,9 +49,9 @@ export function DocumentsExtractor() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [documents, setDocuments] = useState<
-    { filename: string; document_type: string }[]
+    { upload_id: string; filename: string; document_type: string }[]
   >([]);
-  const [facts, setFacts] = useState<ExtractedFact[]>([]);
+  const [facts, setFacts] = useState<EditableFact[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [savedCount, setSavedCount] = useState<number | null>(null);
@@ -81,7 +85,7 @@ export function DocumentsExtractor() {
     addFiles(event.dataTransfer.files);
   }
 
-  function updateFact(index: number, changes: Partial<ExtractedFact>) {
+  function updateFact(index: number, changes: Partial<EditableFact>) {
     setFacts((current) =>
       current.map((fact, factIndex) =>
         factIndex === index ? { ...fact, ...changes } : fact,
@@ -132,6 +136,7 @@ export function DocumentsExtractor() {
           return {
             ...entry,
             status: status?.status ?? "failed",
+            upload_id: status?.upload_id,
             error: status?.status === "failed" ? status.error : undefined,
           };
         }),
@@ -144,6 +149,7 @@ export function DocumentsExtractor() {
       ...current,
       {
         key: "full_name",
+        upload_id: null,
         value: "",
         source_document: "manual",
         expiry_date: null,
@@ -176,9 +182,10 @@ export function DocumentsExtractor() {
     const valuesByDocument =
       groups.get(fact.key) ?? new Map<string, Set<string>>();
     const values =
-      valuesByDocument.get(fact.source_document) ?? new Set<string>();
+      valuesByDocument.get(fact.upload_id ?? `manual:${fact.source_document}`) ??
+      new Set<string>();
     values.add(displayFactValue(fact.value).trim().toLocaleLowerCase());
-    valuesByDocument.set(fact.source_document, values);
+    valuesByDocument.set(fact.upload_id ?? `manual:${fact.source_document}`, values);
     groups.set(fact.key, valuesByDocument);
     return groups;
   }, new Map<string, Map<string, Set<string>>>());
@@ -255,7 +262,7 @@ export function DocumentsExtractor() {
 
         {files.length > 0 && (
           <div className="space-y-2">
-            {files.map(({ file, status, error: fileError }, index) => (
+            {files.map(({ file, status, upload_id, error: fileError }, index) => (
               <div
                 key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
                 className="flex items-center gap-3 rounded-lg border border-slate-100 px-3 py-2"
@@ -297,16 +304,14 @@ export function DocumentsExtractor() {
                     setFiles((current) =>
                       current.filter((_, fileIndex) => fileIndex !== index),
                     );
-                    setDocuments((current) =>
-                      current.filter(
-                        (document) => document.filename !== file.name,
-                      ),
-                    );
-                    setFacts((current) =>
-                      current.filter(
-                        (fact) => fact.source_document !== file.name,
-                      ),
-                    );
+                    if (upload_id) {
+                      setDocuments((current) =>
+                        current.filter((document) => document.upload_id !== upload_id),
+                      );
+                      setFacts((current) =>
+                        current.filter((fact) => fact.upload_id !== upload_id),
+                      );
+                    }
                     setSavedCount(null);
                   }}
                   className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
@@ -370,7 +375,7 @@ export function DocumentsExtractor() {
             {documents.length > 0 && (
               <ul className="space-y-1 text-xs text-slate-600">
                 {documents.map((document) => (
-                  <li key={document.filename}>
+                  <li key={document.upload_id}>
                     {document.filename} ({document.document_type})
                   </li>
                 ))}
@@ -399,7 +404,7 @@ export function DocumentsExtractor() {
                       fact.confidence === "low" || conflicting;
                     return (
                       <tr
-                        key={`${fact.source_document}-${fact.key}-${index}`}
+                        key={`${fact.upload_id ?? "manual"}-${fact.key}-${index}`}
                         className={
                           highlighted ? "bg-amber-50/70 align-top" : "align-top"
                         }

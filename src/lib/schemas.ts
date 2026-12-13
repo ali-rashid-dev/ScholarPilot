@@ -21,6 +21,19 @@ export const ALLOWED_FACT_KEYS = [
   "publications_count",
   "recommendation_letters_count",
 ] as const;
+export const DOCUMENT_TYPES = [
+  "transcript",
+  "cv",
+  "ielts",
+  "toefl",
+  "passport",
+  "degree_certificate",
+  "recommendation_letter",
+  "attestation",
+  "sop",
+  "essay",
+  "other",
+] as const;
 const isoDateSchema = isoDateStringSchema;
 const deadlineSchema = z
   .string()
@@ -41,9 +54,11 @@ export const RequirementSchema = z.object({
     .nullable()
     .describe("Normalized student fact key used to check this requirement, or null."),
   document_type: z
-    .string()
+    .enum(DOCUMENT_TYPES)
     .nullable()
-    .describe("Document type required for an uploaded-document requirement, or null."),
+    .describe(
+      `Document type required for an uploaded-document requirement (${DOCUMENT_TYPES.join(", ")}), or null.`,
+    ),
   threshold: z
     .object({
       operator: z

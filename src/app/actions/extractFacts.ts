@@ -1,19 +1,23 @@
 "use server";
 
-import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   extractFacts,
   postProcessExtractedFacts,
   type DocumentExtraction,
   type ExtractedDocument,
-  type ExtractedFact,
+  type UploadedExtractedFact,
 } from "@/lib/ai/extract-facts";
 import {
   ALLOWED_FACT_KEYS as ALLOWED_FACT_KEY_VALUES,
   DATE_FACT_KEYS,
 } from "@/lib/fact-keys";
-import { isoDateStringSchema, StudentFactSchema } from "@/lib/schemas";
+import {
+  DOCUMENT_TYPES,
+  isoDateStringSchema,
+  StudentFactSchema,
+} from "@/lib/schemas";
 
 const MAX_FILES = 6;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -26,6 +30,7 @@ const allowedFactKeySet = new Set<string>(ALLOWED_FACT_KEY_VALUES);
 const dateFactKeySet = new Set<string>(DATE_FACT_KEYS);
 
 export type UploadedFileStatus = {
+  upload_id: string;
   filename: string;
   status: "done" | "failed";
   error?: string;
@@ -34,14 +39,19 @@ export type UploadedFileStatus = {
 export type ExtractFactsActionResult =
   | {
       ok: true;
-      documents: { filename: string; document_type: DocumentExtraction["document_type"] }[];
-      facts: ExtractedFact[];
+      documents: {
+        upload_id: string;
+        filename: string;
+        document_type: DocumentExtraction["document_type"];
+      }[];
+      facts: UploadedExtractedFact[];
       warnings: string[];
       file_statuses: UploadedFileStatus[];
     }
   | { ok: false; error: string };
 
 const ConfirmedFactSchema = StudentFactSchema.extend({
+  upload_id: z.string().uuid().nullable(),
   evidence: z.string().max(20_000),
   confidence: z.enum(["high", "medium", "low"]),
 }).superRefine((fact, context) => {
@@ -73,8 +83,9 @@ const ConfirmedFactSchema = StudentFactSchema.extend({
 });
 
 const ConfirmedDocumentSchema = z.object({
+  upload_id: z.string().uuid(),
   filename: z.string().min(1).max(255),
-  document_type: z.string().min(1).max(64),
+  document_type: z.enum(DOCUMENT_TYPES),
 });
 
 export async function extractFactsAction(
@@ -95,6 +106,7 @@ export async function extractFactsAction(
 
     const results = await Promise.all(
       files.map(async (file) => {
+        const upload_id: string = randomUUID();
         const filename =
           file.name.split(/[\\/]/).pop()?.trim().slice(0, 255) ||
           "uploaded-document";
@@ -102,6 +114,7 @@ export async function extractFactsAction(
         if (!allowedMimeTypes.has(file.type)) {
           return {
             filename,
+            upload_id,
             status: "failed" as const,
             error: "Unsupported file type. Upload a PDF, JPG, or PNG.",
           };
@@ -109,6 +122,7 @@ export async function extractFactsAction(
         if (file.size === 0) {
           return {
             filename,
+            upload_id,
             status: "failed" as const,
             error: "The selected file is empty.",
           };
@@ -116,6 +130,7 @@ export async function extractFactsAction(
         if (file.size > MAX_FILE_BYTES) {
           return {
             filename,
+            upload_id,
             status: "failed" as const,
             error: "The file exceeds the 10 MB size limit.",
           };
@@ -125,11 +140,17 @@ export async function extractFactsAction(
           const bytes = new Uint8Array(await file.arrayBuffer());
           const result = await extractFacts(bytes, file.type, filename);
           if (!result.ok) {
-            return { filename, status: "failed" as const, error: result.error };
+            return {
+              filename,
+              upload_id,
+              status: "failed" as const,
+              error: result.error,
+            };
           }
 
           return {
             filename,
+            upload_id,
             status: "done" as const,
             document_type: result.document_type,
             facts: result.facts,
@@ -137,6 +158,7 @@ export async function extractFactsAction(
         } catch {
           return {
             filename,
+            upload_id,
             status: "failed" as const,
             error: `Could not read ${filename}. Try a clearer PDF or image.`,
           };
@@ -144,27 +166,30 @@ export async function extractFactsAction(
       }),
     );
 
-    const documents: ExtractedDocument[] = results
-      .filter(
-        (
-          result,
-        ): result is ExtractedDocument & { status: "done" } =>
-          result.status === "done",
-      )
-      .map(({ filename, document_type, facts }) => ({
-        filename,
-        document_type,
-        facts,
-      }));
+    const documents: ExtractedDocument[] = results.flatMap((result) =>
+      result.status === "done"
+        ? [{
+            upload_id: result.upload_id,
+            filename: result.filename,
+            document_type: result.document_type,
+            facts: result.facts,
+          }]
+        : [],
+    );
     const processed = postProcessExtractedFacts(documents);
     const fileStatuses: UploadedFileStatus[] = results.map((result) =>
       result.status === "failed"
         ? {
+            upload_id: result.upload_id,
             filename: result.filename,
             status: result.status,
             error: result.error,
           }
-        : { filename: result.filename, status: result.status },
+        : {
+            upload_id: result.upload_id,
+            filename: result.filename,
+            status: result.status,
+          },
     );
     const warnings = [
       ...processed.warnings,
@@ -188,6 +213,7 @@ export async function extractFactsAction(
               result.status === "done"
                 ? postProcessExtractedFacts([
                     {
+                      upload_id: result.upload_id,
                       filename: result.filename,
                       document_type: result.document_type,
                       facts: result.facts,
@@ -211,7 +237,8 @@ export async function extractFactsAction(
 
     return {
       ok: true,
-      documents: documents.map(({ filename, document_type }) => ({
+      documents: documents.map(({ upload_id, filename, document_type }) => ({
+        upload_id,
         filename,
         document_type,
       })),
@@ -279,9 +306,16 @@ export async function confirmFactsAction(
     }
 
     const { db } = await import("@/lib/db");
-    const { auditLog, checkResults, documents, facts } =
-      await import("@/lib/db/schema");
+    const {
+      applicationSettings,
+      auditLog,
+      checkResults,
+      documents,
+      facts,
+      plannedTasks,
+    } = await import("@/lib/db/schema");
     const rows = parsedFacts.data.map((fact) => ({
+      uploadId: fact.upload_id,
       key: fact.key,
       value: String(fact.value),
       sourceDocument: fact.source_document,
@@ -291,32 +325,50 @@ export async function confirmFactsAction(
       confidence: fact.confidence,
     }));
 
-    if (rows.length > 0) {
-      await db.insert(facts).values(rows);
+    const documentUploadIds = new Set(
+      parsedDocuments.data.map((document) => document.upload_id),
+    );
+    if (
+      parsedFacts.data.some(
+        (fact) => fact.upload_id !== null && !documentUploadIds.has(fact.upload_id),
+      )
+    ) {
+      return {
+        ok: false,
+        error: "Each document fact must be associated with a confirmed upload.",
+      };
     }
-    if (parsedDocuments.data.length > 0) {
-      await db
-        .insert(documents)
-        .values(
-          parsedDocuments.data.map((document) => ({
-            filename: document.filename,
-            documentType: document.document_type,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: documents.filename,
-          set: { documentType: sql`excluded.document_type` },
-        });
-    }
-    await db.delete(checkResults);
-    await db.insert(auditLog).values({
-      action: "student_facts_confirmed",
-      entityType: "student_facts",
-      metadata: {
-        factCount: rows.length,
-        documentCount: parsedDocuments.data.length,
-      },
-    });
+
+    const confirmationQueries = [
+      db.delete(facts),
+      db.delete(documents),
+      db.delete(plannedTasks),
+      ...(parsedDocuments.data.length > 0
+        ? [
+            db.insert(documents).values(
+              parsedDocuments.data.map((document) => ({
+                uploadId: document.upload_id,
+                filename: document.filename,
+                documentType: document.document_type,
+              })),
+            ),
+          ]
+        : []),
+      ...(rows.length > 0 ? [db.insert(facts).values(rows)] : []),
+      db.delete(checkResults),
+      db
+        .update(applicationSettings)
+        .set({ planRevision: randomUUID(), updatedAt: new Date() }),
+      db.insert(auditLog).values({
+        action: "student_facts_confirmed",
+        entityType: "student_facts",
+        metadata: {
+          factCount: rows.length,
+          documentCount: parsedDocuments.data.length,
+        },
+      }),
+    ] as const;
+    await db.batch(confirmationQueries);
     return { ok: true, savedCount: rows.length };
   } catch (error) {
     console.error(

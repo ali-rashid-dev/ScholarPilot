@@ -62,14 +62,20 @@ describe("deadline planner", () => {
     );
     expect(task).toMatchObject({
       lead_days: 3,
-      start_by: "2027-03-09",
-      due_by: "2027-03-12",
+      start_by: "2027-03-07",
+      due_by: "2027-03-10",
     });
   });
 
   it("marks a start date in the past impossible", () => {
     const task = findTask(
-      [requirement({ label: "Passport renewal", fact_key: "passport_expiry" })],
+      [
+        requirement({
+          label: "Passport renewal",
+          fact_key: "passport_expiry",
+          document_type: "passport",
+        }),
+      ],
       [result("transcript", "missing")],
       "transcript",
       "2027-02-01",
@@ -91,7 +97,7 @@ describe("deadline planner", () => {
       ],
       [result("document", "missing")],
       "document",
-      "2027-01-13",
+      "2027-01-15",
       today,
     );
     expect(task?.start_by).toBe("2027-01-03");
@@ -117,7 +123,7 @@ describe("deadline planner", () => {
       "transcript",
     );
     expect(task?.lead_days).toBe(1);
-    expect(task?.start_by).toBe("2027-03-11");
+    expect(task?.start_by).toBe("2027-03-09");
   });
 
   it("marks optional requirements and sorts them after mandatory requirements", () => {
@@ -163,8 +169,8 @@ describe("deadline planner", () => {
       (task) => task.requirement_id === "transcript-attestation",
     );
     expect(attestationTask?.depends_on).toContain(transcriptTask?.id);
-    expect(transcriptTask?.due_by).toBe("2027-02-25");
-    expect(attestationTask?.start_by).toBe("2027-02-26");
+    expect(transcriptTask?.due_by).toBe("2027-02-23");
+    expect(attestationTask?.start_by).toBe("2027-02-24");
     expect(
       (transcriptTask?.due_by ?? "").localeCompare(attestationTask?.start_by ?? ""),
     ).toBeLessThan(0);
@@ -232,7 +238,13 @@ describe("deadline planner", () => {
 
   it("blocks submission for an impossible mandatory task", () => {
     const plan = buildPlan(
-      [requirement({ fact_key: "passport_expiry", label: "Passport renewal" })],
+      [
+        requirement({
+          fact_key: "passport_expiry",
+          label: "Passport renewal",
+          document_type: "passport",
+        }),
+      ],
       [result("transcript", "missing")],
       "2027-02-01",
       today,
@@ -248,6 +260,7 @@ describe("deadline planner", () => {
       id: "passport",
       label: "Passport renewal",
       fact_key: "passport_expiry",
+      document_type: "passport",
       mandatory: false,
     });
     const plan = buildPlan(
@@ -267,10 +280,106 @@ describe("deadline planner", () => {
       "task-transcript": 10,
     });
     expect(edited.tasks.find((task) => task.requirement_id)?.start_by).toBe(
-      "2027-03-02",
+      "2027-02-28",
     );
     expect(edited.tasks.find((task) => task.requirement_id)?.start_by).not.toBe(
       original.tasks.find((task) => task.requirement_id)?.start_by,
+    );
+  });
+
+  it("uses a recognized document type instead of unrelated quote matches", () => {
+    const plan = buildPlan(
+      [
+        requirement({
+          id: "cv",
+          label: "CV",
+          document_type: "cv",
+          source_quote: "Provide a CV, IELTS result, and passport.",
+        }),
+      ],
+      [result("cv", "missing")],
+      deadline,
+      today,
+    );
+    expect(plan.tasks.find((task) => task.requirement_id === "cv")?.lead_days).toBe(3);
+  });
+
+  it("does not classify a requirement as attestation from quote text alone", () => {
+    const plan = buildPlan(
+      [
+        requirement({ id: "transcript", label: "Transcript" }),
+        requirement({
+          id: "transcript-copy",
+          label: "Certified transcript copy",
+          document_type: null,
+          source_quote: "The transcript must be attested.",
+        }),
+      ],
+      [
+        result("transcript", "missing"),
+        result("transcript-copy", "missing"),
+      ],
+      deadline,
+      today,
+    );
+    expect(
+      plan.tasks.find((task) => task.requirement_id === "transcript-copy")
+        ?.depends_on,
+    ).toEqual([]);
+  });
+
+  it("keeps mandatory feasibility when an optional dependent cannot meet its prerequisite date", () => {
+    const plan = buildPlan(
+      [
+        requirement({ id: "transcript", label: "Transcript" }),
+        requirement({
+          id: "optional-attestation",
+          label: "Optional transcript attestation",
+          document_type: "attestation",
+          mandatory: false,
+          source_quote: "The transcript must be attested.",
+        }),
+      ],
+      [
+        result("transcript", "missing"),
+        result("optional-attestation", "missing", false),
+      ],
+      deadline,
+      today,
+    );
+    const transcript = plan.tasks.find((task) => task.requirement_id === "transcript");
+    const attestation = plan.tasks.find(
+      (task) => task.requirement_id === "optional-attestation",
+    );
+    expect(attestation?.status).toBe("impossible");
+    expect(transcript?.status).not.toBe("impossible");
+    expect(summarizePlan(plan).can_submit_on_time).toBe(true);
+  });
+
+  it("starts final review early enough to fit its full estimate", () => {
+    const plan = buildPlan([], [], deadline, today, {
+      "final-review-submit": 4,
+    });
+    expect(plan.tasks[0]).toMatchObject({
+      id: "final-review-submit",
+      due_by: "2027-03-13",
+      start_by: "2027-03-09",
+      lead_days: 4,
+    });
+    const zeroDayPlan = buildPlan([], [], deadline, today, {
+      "final-review-submit": 0,
+    });
+    expect(zeroDayPlan.tasks[0]?.start_by).toBe("2027-03-13");
+  });
+
+  it("excludes completed work from the remaining-work feasibility summary", () => {
+    const plan = buildPlan([], [], "2027-01-02", today);
+    expect(summarizePlan(plan).can_submit_on_time).toBe(false);
+    expect(
+      summarizePlan(plan, ["final-review-submit"]).can_submit_on_time,
+    ).toBe(true);
+    expect(summarizePlan(plan, ["final-review-submit"]).total).toBe(
+      plan.tasks.length - 1,
     );
   });
 

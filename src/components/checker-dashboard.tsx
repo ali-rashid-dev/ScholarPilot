@@ -45,6 +45,7 @@ export function CheckerDashboard() {
         results: response.results,
         summary: response.summary,
       });
+      window.dispatchEvent(new Event("scholarpilot:checks-updated"));
     });
   }, []);
 
@@ -102,6 +103,7 @@ export function CheckerDashboard() {
         };
       });
       setResolvingId(null);
+      window.dispatchEvent(new Event("scholarpilot:checks-updated"));
     });
   }
 
