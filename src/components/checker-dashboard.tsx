@@ -115,17 +115,22 @@ export function CheckerDashboard() {
     setError("");
     setDraftingRequirementId(requirement.id);
     startTransition(async () => {
-      const response = await generateDraft({
-        task_id: null,
-        requirement_id: requirement.id,
-        type: "sop_outline",
-      });
-      setDraftingRequirementId(null);
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await generateDraft({
+          task_id: null,
+          requirement_id: requirement.id,
+          type: "sop_outline",
+        });
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
+      } catch {
+        setError("The draft could not be prepared. Please try again.");
+      } finally {
+        setDraftingRequirementId(null);
       }
-      window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
     });
   }
 

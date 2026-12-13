@@ -89,15 +89,22 @@ export async function confirmRequirementsAction(
           },
         }),
     ]);
-    const { logEvent } = await import("@/lib/audit");
-    await logEvent({
-      timestamp: new Date().toISOString(),
-      actor: "human",
-      action: "requirements_confirmed",
-      entity_type: "requirements",
-      entity_id: null,
-      summary: `${parsed.data.length} requirements confirmed`,
-    });
+    try {
+      const { logEvent } = await import("@/lib/audit");
+      await logEvent({
+        timestamp: new Date().toISOString(),
+        actor: "human",
+        action: "requirements_confirmed",
+        entity_type: "requirements",
+        entity_id: null,
+        summary: `${parsed.data.length} requirements confirmed`,
+      });
+    } catch (error) {
+      console.error(
+        "Requirements were saved, but their audit record could not be written.",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+    }
 
     return { ok: true, savedCount: parsed.data.length };
   } catch (error) {

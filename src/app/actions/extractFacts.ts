@@ -345,15 +345,22 @@ export async function confirmFactsAction(
         .set({ planRevision: randomUUID(), updatedAt: new Date() }),
     ] as const;
     await db.batch(confirmationQueries);
-    const { logEvent } = await import("@/lib/audit");
-    await logEvent({
-      timestamp: new Date().toISOString(),
-      actor: "human",
-      action: "student_facts_confirmed",
-      entity_type: "student_facts",
-      entity_id: null,
-      summary: `${rows.length} facts and ${parsedDocuments.data.length} documents confirmed`,
-    });
+    try {
+      const { logEvent } = await import("@/lib/audit");
+      await logEvent({
+        timestamp: new Date().toISOString(),
+        actor: "human",
+        action: "student_facts_confirmed",
+        entity_type: "student_facts",
+        entity_id: null,
+        summary: `${rows.length} facts and ${parsedDocuments.data.length} documents confirmed`,
+      });
+    } catch (error) {
+      console.error(
+        "Confirmed facts were saved, but their audit record could not be written.",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+    }
     return { ok: true, savedCount: rows.length };
   } catch (error) {
     console.error(

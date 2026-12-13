@@ -73,7 +73,7 @@ export function approveDraft(draft: Draft, now: string): DraftTransition {
   if (draft.status !== "pending") {
     return { ok: false, error: `A ${draft.status} draft cannot be approved.` };
   }
-  const placeholders = detectPlaceholders(draft.body);
+  const placeholders = detectPlaceholders(draft.subject, draft.body);
   if (placeholders.length > 0) {
     return {
       ok: false,
@@ -144,8 +144,7 @@ export function regenerateDraft(
 }
 
 export function buildMailto(subject: string | null, body: string): string {
-  const params = new URLSearchParams();
-  if (subject) params.set("subject", subject);
-  params.set("body", body);
-  return `mailto:?${params.toString()}`;
+  const encodedSubject = subject ? `subject=${encodeURIComponent(subject)}&` : "";
+  const normalizedBody = body.replace(/\r\n|\r|\n/g, "\r\n");
+  return `mailto:?${encodedSubject}body=${encodeURIComponent(normalizedBody)}`;
 }

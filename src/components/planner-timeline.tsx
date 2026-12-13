@@ -121,17 +121,22 @@ export function PlannerTimeline() {
     setError("");
     setDraftingTaskId(task.id);
     startTransition(async () => {
-      const response = await generateDraft({
-        task_id: task.id,
-        requirement_id: task.requirement_id,
-        type,
-      });
-      setDraftingTaskId(null);
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await generateDraft({
+          task_id: task.id,
+          requirement_id: task.requirement_id,
+          type,
+        });
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
+      } catch {
+        setError("The draft could not be prepared. Please try again.");
+      } finally {
+        setDraftingTaskId(null);
       }
-      window.dispatchEvent(new Event("scholarpilot:drafts-updated"));
     });
   }
 

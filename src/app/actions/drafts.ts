@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
   draftDocumentRequest as generateDocumentRequest,
@@ -24,8 +24,12 @@ const DraftRequestSchema = z.object({
   type: DraftSchema.shape.type,
 });
 const DraftIdSchema = z.string().uuid();
-const EditSchema = z.object({
+const DraftStateSchema = z.object({
   id: DraftIdSchema,
+  version: z.number().int().positive(),
+  status: DraftSchema.shape.status,
+});
+const EditSchema = DraftStateSchema.extend({
   subject: z.string().max(5000).nullable(),
   body: z.string().min(1).max(50_000),
 });
@@ -38,7 +42,7 @@ export type DraftListResult =
   | {
       ok: true;
       drafts: Draft[];
-      sentDraftIds: string[];
+      sentDraftKeys: string[];
       counts: { pending: number; approved: number; rejected: number };
     }
   | { ok: false; error: string };
@@ -91,7 +95,11 @@ async function loadDraftContext(input: z.infer<typeof DraftRequestSchema>) {
   }
   const task = taskRows[0];
   const requirementId = input.requirement_id ?? task?.requirementId ?? null;
-  if (input.requirement_id && task?.requirementId !== input.requirement_id) {
+  if (
+    task &&
+    input.requirement_id &&
+    task.requirementId !== input.requirement_id
+  ) {
     throw new Error("The selected requirement does not match that plan task.");
   }
   if (!requirementId) throw new Error("Choose a requirement for this draft.");
@@ -190,30 +198,18 @@ export async function generateDraft(
       created_at: now,
       decided_at: null,
     };
-    const { db } = await import("@/lib/db");
-    const { drafts } = await import("@/lib/db/schema");
-    await db.insert(drafts).values({
-      id: draft.id,
-      type: draft.type,
-      taskId: draft.task_id,
-      requirementId: draft.requirement_id,
-      subject: draft.subject,
-      body: draft.body,
-      content: draft.body,
-      placeholders: draft.placeholders,
-      status: draft.status,
-      version: draft.version,
-      createdAt: new Date(now),
-    });
-    const { logEvent } = await import("@/lib/audit");
-    await logEvent({
+    const { logDraftEvent } = await import("@/lib/audit");
+    const saved = await logDraftEvent({
       timestamp: now,
       actor: "agent",
       action: "draft_generated",
       entity_type: "draft",
       entity_id: draft.id,
       summary: `Draft ${draft.type} v${draft.version} generated`,
-    });
+    }, { kind: "insert", draft });
+    if (!saved) {
+      throw new Error("The draft could not be saved with its audit event.");
+    }
     return { ok: true, draft };
   } catch (error) {
     console.error(
@@ -227,12 +223,20 @@ export async function generateDraft(
   }
 }
 
-async function loadExistingDraft(id: string): Promise<Draft> {
+async function loadExistingDraft(
+  id: string,
+  version: number,
+  status: Draft["status"],
+): Promise<Draft> {
   const { db } = await import("@/lib/db");
   const { drafts } = await import("@/lib/db/schema");
   const [row] = await db.select().from(drafts).where(eq(drafts.id, id)).limit(1);
   if (!row) throw new Error("That draft is no longer available.");
-  return fromRow(row);
+  const draft = fromRow(row);
+  if (draft.version !== version || draft.status !== status) {
+    throw new Error("The draft changed while you were reviewing it. Refresh and try again.");
+  }
+  return draft;
 }
 
 async function persistTransition(
@@ -247,52 +251,35 @@ async function persistTransition(
     summary: string;
   },
 ): Promise<DraftActionResult> {
-  const { db } = await import("@/lib/db");
-  const { drafts } = await import("@/lib/db/schema");
-  const [updated] = await db
-    .update(drafts)
-    .set({
-      type: next.type,
-      taskId: next.task_id,
-      requirementId: next.requirement_id,
-      subject: next.subject,
-      body: next.body,
-      content: next.body,
-      placeholders: next.placeholders,
-      status: next.status,
-      version: next.version,
-      decidedAt: next.decided_at ? new Date(next.decided_at) : null,
-      reviewedAt: next.decided_at ? new Date(next.decided_at) : null,
-    })
-    .where(
-      and(
-        eq(drafts.id, previous.id),
-        eq(drafts.status, previous.status),
-        eq(drafts.version, previous.version),
-      ),
-    )
-    .returning();
-  if (!updated) {
+  const { logDraftEvent } = await import("@/lib/audit");
+  const saved = await logDraftEvent(event, {
+    kind: "update",
+    previous,
+    next,
+  });
+  if (!saved) {
     return {
       ok: false,
       error: "The draft changed while you were reviewing it. Refresh and try again.",
     };
   }
-  const { logEvent } = await import("@/lib/audit");
-  await logEvent(event);
-  return { ok: true, draft: fromRow(updated) };
+  return { ok: true, draft: next };
 }
 
 async function transitionAction(
-  id: unknown,
+  input: unknown,
   transition: (draft: Draft, now: string) =>
     | { ok: true; draft: Draft; event: Parameters<typeof persistTransition>[2] }
     | { ok: false; error: string },
 ): Promise<DraftActionResult> {
-  const parsedId = DraftIdSchema.safeParse(id);
-  if (!parsedId.success) return { ok: false, error: "Choose a valid draft." };
+  const parsed = DraftStateSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Choose a valid draft version." };
   try {
-    const current = await loadExistingDraft(parsedId.data);
+    const current = await loadExistingDraft(
+      parsed.data.id,
+      parsed.data.version,
+      parsed.data.status,
+    );
     const now = new Date().toISOString();
     const result = transition(current, now);
     if (!result.ok) return result;
@@ -309,19 +296,23 @@ async function transitionAction(
   }
 }
 
-export async function approveDraft(id: unknown): Promise<DraftActionResult> {
-  return transitionAction(id, approveTransition);
+export async function approveDraft(input: unknown): Promise<DraftActionResult> {
+  return transitionAction(input, approveTransition);
 }
 
-export async function rejectDraft(id: unknown): Promise<DraftActionResult> {
-  return transitionAction(id, rejectTransition);
+export async function rejectDraft(input: unknown): Promise<DraftActionResult> {
+  return transitionAction(input, rejectTransition);
 }
 
 export async function editDraft(input: unknown): Promise<DraftActionResult> {
   const parsed = EditSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Enter a valid subject and draft body." };
   try {
-    const current = await loadExistingDraft(parsed.data.id);
+    const current = await loadExistingDraft(
+      parsed.data.id,
+      parsed.data.version,
+      parsed.data.status,
+    );
     const now = new Date().toISOString();
     const result = editTransition(
       current,
@@ -343,11 +334,17 @@ export async function editDraft(input: unknown): Promise<DraftActionResult> {
   }
 }
 
-export async function regenerateDraft(id: unknown): Promise<DraftActionResult> {
-  const parsedId = DraftIdSchema.safeParse(id);
-  if (!parsedId.success) return { ok: false, error: "Choose a valid draft." };
+export async function regenerateDraft(input: unknown): Promise<DraftActionResult> {
+  const parsed = DraftStateSchema.safeParse(input);
+  if (!parsed.success || parsed.data?.status !== "rejected") {
+    return { ok: false, error: "Choose a rejected draft version." };
+  }
   try {
-    const current = await loadExistingDraft(parsedId.data);
+    const current = await loadExistingDraft(
+      parsed.data.id,
+      parsed.data.version,
+      parsed.data.status,
+    );
     if (current.status !== "rejected") {
       return { ok: false, error: "Only rejected drafts can be regenerated." };
     }
@@ -378,24 +375,36 @@ export async function regenerateDraft(id: unknown): Promise<DraftActionResult> {
   }
 }
 
-export async function markDraftSent(id: unknown): Promise<DraftActionResult> {
-  const parsedId = DraftIdSchema.safeParse(id);
-  if (!parsedId.success) return { ok: false, error: "Choose a valid draft." };
+export async function markDraftSent(input: unknown): Promise<DraftActionResult> {
+  const parsed = DraftStateSchema.safeParse(input);
+  if (!parsed.success || parsed.data?.status !== "approved") {
+    return { ok: false, error: "Choose an approved draft version." };
+  }
   try {
-    const draft = await loadExistingDraft(parsedId.data);
+    const draft = await loadExistingDraft(
+      parsed.data.id,
+      parsed.data.version,
+      parsed.data.status,
+    );
     if (draft.status !== "approved") {
       return { ok: false, error: "Only an approved draft can be marked as sent." };
     }
     const timestamp = new Date().toISOString();
-    const { logEvent } = await import("@/lib/audit");
-    await logEvent({
+    const { logDraftEvent } = await import("@/lib/audit");
+    const saved = await logDraftEvent({
       timestamp,
       actor: "human",
       action: "draft_marked_sent",
       entity_type: "draft",
       entity_id: draft.id,
       summary: `Draft ${draft.type} v${draft.version} marked as sent by human`,
-    });
+    }, { kind: "check", expected: draft });
+    if (!saved) {
+      return {
+        ok: false,
+        error: "The draft changed while recording its sent status. Refresh and try again.",
+      };
+    }
     return { ok: true, draft };
   } catch (error) {
     console.error(
@@ -419,26 +428,31 @@ export async function listDraftsAction(): Promise<DraftListResult> {
         .select({
           entityId: auditLog.entityId,
           action: auditLog.action,
-          seq: auditLog.seq,
+          summary: auditLog.summary,
         })
         .from(auditLog)
         .where(eq(auditLog.entityType, "draft"))
         .orderBy(desc(auditLog.seq)),
     ]);
     const parsedDrafts = rows.map(fromRow);
-    const latestDraftEvent = new Map<string, string>();
+    const sentVersions = new Map<string, Set<number>>();
     for (const event of draftEvents) {
-      if (event.entityId && !latestDraftEvent.has(event.entityId)) {
-        latestDraftEvent.set(event.entityId, event.action);
-      }
+      if (event.action !== "draft_marked_sent" || !event.entityId) continue;
+      const version = /^Draft \S+ v(\d+) marked as sent by human$/.exec(
+        event.summary,
+      )?.[1];
+      if (!version) continue;
+      const versions = sentVersions.get(event.entityId) ?? new Set<number>();
+      versions.add(Number(version));
+      sentVersions.set(event.entityId, versions);
     }
-    const sentDraftIds = parsedDrafts
-      .filter((draft) => latestDraftEvent.get(draft.id) === "draft_marked_sent")
-      .map((draft) => draft.id);
+    const sentDraftKeys = parsedDrafts
+      .filter((draft) => sentVersions.get(draft.id)?.has(draft.version))
+      .map((draft) => `${draft.id}:${draft.version}`);
     return {
       ok: true,
       drafts: parsedDrafts,
-      sentDraftIds,
+      sentDraftKeys,
       counts: {
         pending: parsedDrafts.filter((draft) => draft.status === "pending").length,
         approved: parsedDrafts.filter((draft) => draft.status === "approved").length,

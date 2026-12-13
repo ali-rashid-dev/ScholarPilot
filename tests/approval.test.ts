@@ -134,6 +134,15 @@ describe("draft approval state machine", () => {
     });
   });
 
+  it("blocks approval when the subject has an unresolved placeholder", () => {
+    expect(
+      approveDraft(draft({ subject: "Letter for [Program name]" }), now),
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("[Program name]"),
+    });
+  });
+
   it("allows approval after all placeholders are filled", () => {
     const result = approveDraft(draft({ body: "Hello Professor Lee." }), now);
     expect(result.ok).toBe(true);
@@ -161,6 +170,43 @@ describe("draft approval state machine", () => {
     ).toEqual({ valid: false, brokenAt: 1 });
   });
 
+  it("accepts hashless legacy records only before the hash chain", () => {
+    const legacy: AuditRecord = {
+      id: "legacy",
+      seq: 1,
+      timestamp: now,
+      actor: "agent",
+      action: "legacy_action",
+      entity_type: "legacy",
+      entity_id: null,
+      summary: "Legacy event",
+      prev_hash: null,
+      hash: null,
+    };
+    const first = auditRecord(AUDIT_GENESIS_HASH, 2);
+    expect(verifyChain([first, legacy], { lastSeq: 2, lastHash: first.hash })).toEqual({
+      valid: true,
+      brokenAt: null,
+    });
+    expect(
+      verifyChain([
+        first,
+        legacy,
+        { ...legacy, id: "trailing-legacy", seq: 3 },
+      ], { lastSeq: 3, lastHash: first.hash }),
+    ).toEqual({ valid: false, brokenAt: 3 });
+  });
+
+  it("rejects incomplete hash pairs and a missing terminal event", () => {
+    const first = auditRecord(AUDIT_GENESIS_HASH, 1);
+    expect(
+      verifyChain([{ ...first, hash: null }]),
+    ).toEqual({ valid: false, brokenAt: 1 });
+    expect(
+      verifyChain([first], { lastSeq: 2, lastHash: "missing-event-hash" }),
+    ).toEqual({ valid: false, brokenAt: 2 });
+  });
+
   it("keeps draft content out of approval audit events", () => {
     const privateBody = "PRIVATE DRAFT TEXT";
     const result = approveDraft(draft({ body: privateBody }), now);
@@ -173,7 +219,7 @@ describe("draft approval state machine", () => {
 
   it("URL-encodes subject and body for the email app", () => {
     expect(buildMailto("Hello, friend", "Line one\nLine two & more")).toBe(
-      "mailto:?subject=Hello%2C+friend&body=Line+one%0ALine+two+%26+more",
+      "mailto:?subject=Hello%2C%20friend&body=Line%20one%0D%0ALine%20two%20%26%20more",
     );
   });
 });

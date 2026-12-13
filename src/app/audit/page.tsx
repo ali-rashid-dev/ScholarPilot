@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { AuditViewer } from "@/components/audit-viewer";
 import { verifyChain, type AuditRecord } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { auditLog } from "@/lib/db/schema";
+import { auditChainHead, auditLog } from "@/lib/db/schema";
 
 export default function AuditPage() {
   return (
@@ -14,7 +14,10 @@ export default function AuditPage() {
 }
 
 async function AuditLog() {
-  const rows = await db.select().from(auditLog).orderBy(desc(auditLog.seq));
+  const [rows, heads] = await Promise.all([
+    db.select().from(auditLog).orderBy(desc(auditLog.seq)),
+    db.select().from(auditChainHead).where(eq(auditChainHead.id, "default")).limit(1),
+  ]);
   const events: AuditRecord[] = rows.map((row) => ({
     id: row.id,
     seq: row.seq,
@@ -27,7 +30,12 @@ async function AuditLog() {
     prev_hash: row.prevHash,
     hash: row.hash,
   }));
-  const verification = verifyChain(events);
+  const verification = verifyChain(
+    events,
+    heads[0]
+      ? { lastSeq: heads[0].lastSeq, lastHash: heads[0].lastHash }
+      : null,
+  );
 
   return (
     <AuditViewer

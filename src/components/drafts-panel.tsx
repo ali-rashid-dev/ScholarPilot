@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   approveDraft,
   editDraft,
@@ -10,7 +10,7 @@ import {
   rejectDraft,
   type DraftListResult,
 } from "@/app/actions/drafts";
-import { buildMailto } from "@/lib/approval";
+import { buildMailto, detectPlaceholders } from "@/lib/approval";
 import type { Draft } from "@/lib/schemas";
 
 const statusClass: Record<Draft["status"], string> = {
@@ -19,6 +19,11 @@ const statusClass: Record<Draft["status"], string> = {
   rejected: "bg-slate-100 text-slate-600",
 };
 type DraftCounts = { pending: number; approved: number; rejected: number };
+type DraftStateActionInput = {
+  id: string;
+  version: number;
+  status: Draft["status"];
+};
 
 function draftTitle(type: Draft["type"]): string {
   if (type === "recommender_email") return "Recommender email";
@@ -36,25 +41,72 @@ export function DraftsPanel() {
   >(null);
   const [subjectDrafts, setSubjectDrafts] = useState<Record<string, string>>({});
   const [bodyDrafts, setBodyDrafts] = useState<Record<string, string>>({});
+  const dataRef = useRef(data);
+  const subjectDraftsRef = useRef(subjectDrafts);
+  const bodyDraftsRef = useRef(bodyDrafts);
+  const refreshRequestRef = useRef(0);
+  const mutationEpochRef = useRef(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, startTransition] = useTransition();
 
+  function commitData(next: Extract<DraftListResult, { ok: true }> | null) {
+    dataRef.current = next;
+    setData(next);
+  }
+
   const refresh = useCallback(() => {
+    const requestId = ++refreshRequestRef.current;
+    const mutationEpoch = mutationEpochRef.current;
     startTransition(async () => {
-      const response = await listDraftsAction();
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await listDraftsAction();
+        if (
+          requestId !== refreshRequestRef.current ||
+          mutationEpoch !== mutationEpochRef.current
+        ) {
+          return;
+        }
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        const previousDrafts = new Map(
+          (dataRef.current?.drafts ?? []).map((draft) => [draft.id, draft]),
+        );
+        const nextSubjects: Record<string, string> = {};
+        const nextBodies: Record<string, string> = {};
+        for (const draft of response.drafts) {
+          const previousDraft = previousDrafts.get(draft.id);
+          const previousSubject = subjectDraftsRef.current[draft.id];
+          const previousBody = bodyDraftsRef.current[draft.id];
+          nextSubjects[draft.id] =
+            previousDraft &&
+            previousSubject !== undefined &&
+            previousSubject !== (previousDraft.subject ?? "")
+              ? previousSubject
+              : draft.subject ?? "";
+          nextBodies[draft.id] =
+            previousDraft &&
+            previousBody !== undefined &&
+            previousBody !== previousDraft.body
+              ? previousBody
+              : draft.body;
+        }
+        subjectDraftsRef.current = nextSubjects;
+        bodyDraftsRef.current = nextBodies;
+        setSubjectDrafts(nextSubjects);
+        setBodyDrafts(nextBodies);
+        commitData(response);
+        setError("");
+      } catch {
+        if (
+          requestId === refreshRequestRef.current &&
+          mutationEpoch === mutationEpochRef.current
+        ) {
+          setError("Drafts could not be refreshed. Please try again.");
+        }
       }
-      setData(response);
-      setSubjectDrafts(
-        Object.fromEntries(response.drafts.map((draft) => [draft.id, draft.subject ?? ""])),
-      );
-      setBodyDrafts(
-        Object.fromEntries(response.drafts.map((draft) => [draft.id, draft.body])),
-      );
-      setError("");
     });
   }, []);
 
@@ -68,59 +120,87 @@ export function DraftsPanel() {
   }, [refresh]);
 
   function applyDraft(draft: Draft) {
-    setData((current) => {
-      if (!current) return current;
-      const drafts = current.drafts.map((item) =>
-        item.id === draft.id ? draft : item,
-      );
-      return {
-        ...current,
-        drafts,
-        counts: {
-          pending: drafts.filter((item) => item.status === "pending").length,
-          approved: drafts.filter((item) => item.status === "approved").length,
-          rejected: drafts.filter((item) => item.status === "rejected").length,
-        },
-      };
+    refreshRequestRef.current += 1;
+    mutationEpochRef.current += 1;
+    const current = dataRef.current;
+    if (!current) {
+      refresh();
+      return;
+    }
+    const drafts = current.drafts.some((item) => item.id === draft.id)
+      ? current.drafts.map((item) => (item.id === draft.id ? draft : item))
+      : [draft, ...current.drafts];
+    commitData({
+      ...current,
+      drafts,
+      sentDraftKeys: current.sentDraftKeys.filter(
+        (key) => !key.startsWith(`${draft.id}:`),
+      ),
+      counts: {
+        pending: drafts.filter((item) => item.status === "pending").length,
+        approved: drafts.filter((item) => item.status === "approved").length,
+        rejected: drafts.filter((item) => item.status === "rejected").length,
+      },
     });
-    setSubjectDrafts((current) => ({ ...current, [draft.id]: draft.subject ?? "" }));
-    setBodyDrafts((current) => ({ ...current, [draft.id]: draft.body }));
+    const nextSubjects = {
+      ...subjectDraftsRef.current,
+      [draft.id]: draft.subject ?? "",
+    };
+    const nextBodies = { ...bodyDraftsRef.current, [draft.id]: draft.body };
+    subjectDraftsRef.current = nextSubjects;
+    bodyDraftsRef.current = nextBodies;
+    setSubjectDrafts(nextSubjects);
+    setBodyDrafts(nextBodies);
     setError("");
     setNotice("");
   }
 
-  function runDraftAction(action: (id: string) => Promise<
+  function runDraftAction(action: (input: DraftStateActionInput) => Promise<
     | { ok: true; draft: Draft }
     | { ok: false; error: string }
-  >, id: string) {
+  >, draft: Draft) {
     setError("");
     setNotice("");
     startTransition(async () => {
-      const response = await action(id);
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await action({
+          id: draft.id,
+          version: draft.version,
+          status: draft.status,
+        });
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        applyDraft(response.draft);
+      } catch {
+        setError("The draft could not be updated. Please try again.");
       }
-      applyDraft(response.draft);
     });
   }
 
   function saveEdit(draft: Draft) {
     setError("");
     startTransition(async () => {
-      const response = await editDraft({
-        id: draft.id,
-        subject:
-          draft.type === "sop_outline"
-            ? null
-            : subjectDrafts[draft.id] ?? draft.subject ?? "",
-        body: bodyDrafts[draft.id] ?? draft.body,
-      });
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await editDraft({
+          id: draft.id,
+          version: draft.version,
+          status: draft.status,
+          subject:
+            draft.type === "sop_outline"
+              ? null
+              : subjectDraftsRef.current[draft.id] ?? draft.subject ?? "",
+          body: bodyDraftsRef.current[draft.id] ?? draft.body,
+        });
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        applyDraft(response.draft);
+      } catch {
+        setError("The edited draft could not be saved. Please try again.");
       }
-      applyDraft(response.draft);
     });
   }
 
@@ -135,21 +215,31 @@ export function DraftsPanel() {
   }
 
   function toggleSent(draft: Draft, checked: boolean) {
-    if (!checked || data?.sentDraftIds.includes(draft.id)) return;
+    const sentKey = `${draft.id}:${draft.version}`;
+    if (!checked || data?.sentDraftKeys.includes(sentKey)) return;
     startTransition(async () => {
-      const response = await markDraftSent(draft.id);
-      if (!response.ok) {
-        setError(response.error);
-        return;
+      try {
+        const response = await markDraftSent({
+          id: draft.id,
+          version: draft.version,
+          status: draft.status,
+        });
+        if (!response.ok) {
+          setError(response.error);
+          return;
+        }
+        refreshRequestRef.current += 1;
+        mutationEpochRef.current += 1;
+        const current = dataRef.current;
+        if (current) {
+          commitData({
+            ...current,
+            sentDraftKeys: [...new Set([...current.sentDraftKeys, sentKey])],
+          });
+        }
+      } catch {
+        setError("The sent status could not be saved. Please try again.");
       }
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              sentDraftIds: [...new Set([...current.sentDraftIds, draft.id])],
-            }
-          : current,
-      );
     });
   }
 
@@ -192,8 +282,8 @@ export function DraftsPanel() {
         {data?.drafts.map((draft) => {
           const subject = subjectDrafts[draft.id] ?? draft.subject ?? "";
           const body = bodyDrafts[draft.id] ?? draft.body;
-          const unresolved = body.match(/\[[^\[\]\r\n]+\]/g) ?? [];
-          const sent = data.sentDraftIds.includes(draft.id);
+          const unresolved = detectPlaceholders(subject, body);
+          const sent = data.sentDraftKeys.includes(`${draft.id}:${draft.version}`);
           const mailto = buildMailto(draft.subject, draft.body);
           const dirty =
             body !== draft.body || subject !== (draft.subject ?? "");
@@ -225,10 +315,14 @@ export function DraftsPanel() {
                   <input
                     value={subject}
                     onChange={(event) =>
-                      setSubjectDrafts((current) => ({
-                        ...current,
-                        [draft.id]: event.target.value,
-                      }))
+                      (() => {
+                        const next = {
+                          ...subjectDraftsRef.current,
+                          [draft.id]: event.target.value,
+                        };
+                        subjectDraftsRef.current = next;
+                        setSubjectDrafts(next);
+                      })()
                     }
                     disabled={pending}
                     className="mt-1 block w-full rounded-md border border-slate-200 px-2.5 py-2 text-xs text-slate-800 disabled:bg-slate-50"
@@ -240,10 +334,14 @@ export function DraftsPanel() {
                 <textarea
                   value={body}
                   onChange={(event) =>
-                    setBodyDrafts((current) => ({
-                      ...current,
-                      [draft.id]: event.target.value,
-                    }))
+                    (() => {
+                      const next = {
+                        ...bodyDraftsRef.current,
+                        [draft.id]: event.target.value,
+                      };
+                      bodyDraftsRef.current = next;
+                      setBodyDrafts(next);
+                    })()
                   }
                   rows={draft.type === "sop_outline" ? 14 : 8}
                   disabled={pending}
@@ -277,7 +375,7 @@ export function DraftsPanel() {
                   <>
                     <button
                       type="button"
-                      onClick={() => runDraftAction(approveDraft, draft.id)}
+                      onClick={() => runDraftAction(approveDraft, draft)}
                       disabled={pending || unresolved.length > 0 || dirty}
                       title={
                         unresolved.length > 0
@@ -292,7 +390,7 @@ export function DraftsPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => runDraftAction(rejectDraft, draft.id)}
+                      onClick={() => runDraftAction(rejectDraft, draft)}
                       disabled={pending}
                       className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-700 disabled:opacity-50"
                     >
@@ -303,7 +401,7 @@ export function DraftsPanel() {
                 {draft.status === "rejected" && (
                   <button
                     type="button"
-                    onClick={() => runDraftAction(regenerateDraft, draft.id)}
+                    onClick={() => runDraftAction(regenerateDraft, draft)}
                     disabled={pending}
                     className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-[10px] font-semibold text-white disabled:opacity-50"
                   >
